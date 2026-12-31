@@ -127,10 +127,6 @@ function escapeHtmlText(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function unescapeHtmlText(s: string): string {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
 /** PNG/JPEG intrinsic dimensions from a data URI header (no full decode). */
 function imageDataSize(dataUri: string): { width: number; height: number } | null {
   const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(dataUri);
@@ -536,7 +532,7 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
     extras: {},
   };
 
-  const doc: PpjsDoc = {
+  const doc = {
     format: "spower/slides",
     version: 1,
     docId: sidecar.docId,
@@ -544,7 +540,7 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
     ratio: (sidecar.ratio === "16:9" || sidecar.ratio === "4:3" || sidecar.ratio === "custom" ? sidecar.ratio : "16:9") as PpjsDoc["ratio"],
     size: { width: deck.width, height: deck.height },
     slides: [],
-  };
+  } as unknown as PpjsDoc;
   if (sidecar.theme !== undefined) doc.theme = sidecar.theme as PpjsDoc["theme"];
   if (sidecar.meta !== undefined) doc.meta = sidecar.meta as PpjsDoc["meta"];
   if (sidecar.fonts !== undefined) doc.fonts = sidecar.fonts as PpjsDoc["fonts"];

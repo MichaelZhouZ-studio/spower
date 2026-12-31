@@ -200,11 +200,11 @@ describe("SlideKit adapter mapping", () => {
     const doc = load("minimal.ppjs");
     (doc.slides[0].elements[1] as { html: string }).html = "普通<b>加粗</b><br>第二行<i>斜体</i>";
     const deck = toSlideKit(doc).value;
-    const content = deck.slides[0].elements[1].content as { content: { type: string; marks?: { type: string }[]; text?: string }[] };
-    const para = content.content[0];
-    expect(para.type).toBe("paragraph");
-    expect(para.content?.some((n) => n.type === "hardBreak")).toBe(true);
-    expect(para.content?.some((n) => n.marks?.some((m) => m.type === "bold"))).toBe(true);
+    type TNode = { type: string; text?: string; marks?: { type: string }[]; content?: TNode[] };
+    const para = (deck.slides[0].elements[1].content as TNode).content?.[0];
+    expect(para?.type).toBe("paragraph");
+    expect(para?.content?.some((n) => n.type === "hardBreak")).toBe(true);
+    expect(para?.content?.some((n) => n.marks?.some((m) => m.type === "bold"))).toBe(true);
     const back = fromSlideKit(deck).value;
     expect((back.slides[0].elements[1] as { html: string }).html).toBe("普通<b>加粗</b><br>第二行<i>斜体</i>");
   });

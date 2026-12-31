@@ -11,10 +11,10 @@ import {
   RATIO_SIZES,
   isFiniteNumber,
   scaleOf,
-  type PpjsDoc,
   type PpjsElement,
   type PpjsAction,
   type Slide,
+  type Step,
 } from "./model";
 
 export type Severity = "error" | "warning";
@@ -159,7 +159,7 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     } else {
       elIds.add(e.id);
     }
-    if (e.type !== "text" && e.type !== "image" && e.type !== "shape") {
+    if ((e.type as string) !== "text" && (e.type as string) !== "image" && (e.type as string) !== "shape") {
       err(`${p}.type`, `element type must be text | image | shape, got ${JSON.stringify(e.type)}`);
     }
     for (const k of ["x", "y"] as const) {

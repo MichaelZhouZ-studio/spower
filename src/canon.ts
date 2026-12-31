@@ -20,9 +20,6 @@ import {
   DEFAULTS,
   normalize,
   type PpjsDoc,
-  type PpjsElement,
-  type PpjsAction,
-  type Step,
 } from "./model";
 
 /** Strip default-valued fields from a normalized doc, recursively. */

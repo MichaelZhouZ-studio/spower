@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { parseCanon, serializeCanon } from "../canon";
 import { validateDoc, type Issue } from "../validate";
 import { diffDocs, type DiffOp } from "../diff";
+import type { PpjsDoc } from "../model";
 
 function fail(message: string): never {
   process.stderr.write(`spctl: ${message}\n`);
@@ -62,7 +63,7 @@ function main(argv: string[]): void {
         for (const i of issues) process.stderr.write(formatIssue(i.path, i.severity, i.message) + "\n");
         fail("document has errors; refusing to canonicalize");
       }
-      process.stdout.write(serializeCanon(doc) + "\n");
+      process.stdout.write(serializeCanon(doc as PpjsDoc) + "\n");
       process.exit(0);
     }
     case "diff": {
@@ -75,7 +76,7 @@ function main(argv: string[]): void {
       if (errsA.length > 0 || errsB.length > 0) {
         fail("refusing to diff documents with validation errors");
       }
-      const ops: DiffOp[] = diffDocs(a, b);
+      const ops: DiffOp[] = diffDocs(a as PpjsDoc, b as PpjsDoc);
       if (ops.length === 0) {
         process.stdout.write("no differences\n");
         process.exit(0);

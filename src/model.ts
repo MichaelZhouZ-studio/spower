@@ -307,24 +307,24 @@ export function mintDocId(): string {
 // Factories
 // ---------------------------------------------------------------------------
 
-export function newTextElement(partial: Omit<TextElement, "type">): TextElement {
-  return { type: "text", ...partial };
+export function newTextElement(partial: { id: string } & Partial<TextElement>): TextElement {
+  return { ...partial, type: "text" } as TextElement;
 }
 
-export function newImageElement(partial: Omit<ImageElement, "type">): ImageElement {
-  return { type: "image", ...partial };
+export function newImageElement(partial: { id: string; src: string } & Partial<ImageElement>): ImageElement {
+  return { ...partial, type: "image" } as ImageElement;
 }
 
-export function newShapeElement(partial: Omit<ShapeElement, "type">): ShapeElement {
-  return { type: "shape", ...partial };
+export function newShapeElement(partial: { id: string; shape: ShapeElement["shape"] } & Partial<ShapeElement>): ShapeElement {
+  return { ...partial, type: "shape" } as ShapeElement;
 }
 
 export function newStep(
   doc: Pick<PpjsDoc, "slides">,
   slide: Slide,
-  partial: Omit<Step, "id" | "order"> & { id?: string },
+  partial: { id?: string; order?: number; trigger?: Trigger; actions?: PpjsAction[] },
 ): Step {
-  const order = (slide.steps ?? []).reduce((m, s) => Math.max(m, s.order + 1), 0);
+  const order = partial.order ?? (slide.steps ?? []).reduce((m, s) => Math.max(m, s.order + 1), 0);
   return {
     id: partial.id ?? mintId(doc, "step", slide),
     order,
@@ -333,7 +333,10 @@ export function newStep(
   };
 }
 
-export function newSlide(doc: Pick<PpjsDoc, "slides">, partial: Omit<Slide, "id"> & { id?: string }): Slide {
+export function newSlide(
+  doc: Pick<PpjsDoc, "slides">,
+  partial: { id?: string; name?: string; background?: string; notes?: string; transition?: Transition; elements?: PpjsElement[]; steps?: Step[] },
+): Slide {
   return {
     id: partial.id ?? mintId(doc, "slide"),
     name: partial.name,

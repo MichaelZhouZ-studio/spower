@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 // @ts-expect-error — SlideKit ships JSDoc types; its package is installed locally.
 import { createEditor } from "@local/slidekit";
-// @ts-expect-error — CSS export of the same local package.
 import "@local/slidekit/style.css";
 import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio } from "../model";
 import { validateDoc } from "../validate";
@@ -11,6 +10,7 @@ import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../ada
 type EditorHandle = {
   getDocument: () => SlideKitDeck;
   setDocument: (doc: SlideKitDeck) => void;
+  on: (event: string, handler: (payload?: unknown) => void) => () => void;
   destroy: () => void;
   [key: string]: unknown;
 };
