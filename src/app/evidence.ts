@@ -53,7 +53,6 @@ async function run(): Promise<void> {
     const firstSurface = container.querySelector(".ppjs-surface-inner") as HTMLElement | null;
     const surfaceRect = firstSurface ? firstSurface.parentElement!.getBoundingClientRect() : null;
     ev.surfaceRect = surfaceRect ? { x: Math.round(surfaceRect.x), y: Math.round(surfaceRect.y), w: Math.round(surfaceRect.width), h: Math.round(surfaceRect.height) } : null;
-    const pageNode = container.querySelector(".sk-page, .sk-canvas > *") as HTMLElement | null;
     ev.canvasNodeCount = container.querySelectorAll("[data-element-id]").length;
     ev.firstSurfaceHTMLPrefix = firstSurface ? firstSurface.innerHTML.slice(0, 80) : null;
     ev.tableSurfaces = container.querySelectorAll("table.ppjs-table").length;
