@@ -1,0 +1,35 @@
+{
+  "format": "spower/slides",
+  "version": 1,
+  "docId": "0b6f1f2e-3a4c-4d5e-8f90-1a2b3c4d5e6f",
+  "title": "Minimal",
+  "ratio": "16:9",
+  "size": { "width": 3840, "height": 2160 },
+  "theme": { "background": "#101418", "color": "#F2F0EA", "accent": "#FF9E8A", "fontFamily": "DengXian, SimSun, sans-serif" },
+  "meta": { "author": "", "company": "", "subject": "", "event": "" },
+  "assets": {},
+  "fonts": [],
+  "motionTokens": { "fast": 300, "normal": 600, "slow": 1200 },
+  "slides": [
+    {
+      "id": "s1",
+      "name": "封面",
+      "background": "#101418",
+      "notes": "",
+      "elements": [
+        { "id": "title", "type": "text", "x": 288, "y": 900, "w": 3264, "h": 540, "html": "一个清楚的开头论断", "fontSize": 252, "fontWeight": 800, "color": "#F2F0EA", "align": "left", "valign": "top", "lineHeight": 1.05 },
+        { "id": "subtitle", "type": "text", "x": 288, "y": 1560, "w": 3264, "h": 240, "html": "副标题 <b>加粗</b> 支持", "fontSize": 84, "color": "#F2F0EA" }
+      ],
+      "steps": [
+        {
+          "id": "step-1",
+          "order": 0,
+          "trigger": { "type": "onClick" },
+          "actions": [
+            { "type": "fadeIn", "targetShapeIds": ["title"], "effect": "fade", "durationMs": 600 }
+          ]
+        }
+      ]
+    }
+  ]
+}

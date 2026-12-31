@@ -249,7 +249,7 @@ export function scaleOf(size: Size): number {
 // Deterministic id minting
 // ---------------------------------------------------------------------------
 
-function isFiniteNumber(v: unknown): v is number {
+export function isFiniteNumber(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
