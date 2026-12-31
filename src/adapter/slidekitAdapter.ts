@@ -480,6 +480,11 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
         }
       } else if (el.type === "shape") {
         const shape = el.shape === "ellipse" ? "ellipse" : el.shape === "line" ? "line" : "rect";
+        // KNOWN APPROXIMATION (v0.1.0 close-out, registered in docs/format.md):
+        // rect + radius>0 maps to SlideKit's "roundRect" preset because SlideKit
+        // does not parameterize per-corner radius. Round-trip is lossless — the
+        // original radius survives in ppjsRadius / el.radius — only the rendered
+        // preview uses the preset's fixed corner curvature.
         base.shape = shape === "rect" && isFiniteNumber(el.radius) && el.radius > 0 ? "roundRect" : shape;
         if (shape === "rect" && base.shape === "roundRect") {
           warnings.push(`${where}: rect radius ${el.radius} approximated as roundRect (corner radius is not parameterized in SlideKit)`);

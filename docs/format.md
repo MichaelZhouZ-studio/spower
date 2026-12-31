@@ -59,3 +59,7 @@
 
 - 固定键序、keyframes / steps / actions 按稳定键排序、省略等于默认值的字段。
 - `canon(canon(x)) === canon(x)`（幂等）且 parse(canon(x)) 与 parse(x) 语义等价，保证 **lossless round trip**。
+
+## 已知近似（登记，不静默）
+
+- **rect 圆角 radius**：SlideKit 不参数化逐角圆角，适配层把 `rect + radius>0` 近似渲染为 `roundRect` 预设（固定圆角曲率）。round-trip 无损——原始 `radius` 数值经 `ppjsRadius` / `radius` 字段原样保留，仅画布预览的圆角曲率与声明的数值不严格对应。适配层 `slidekitAdapter.ts` 的 shape 分支有同源注释，warning 提示为已知降级而非 bug。
