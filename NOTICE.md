@@ -18,3 +18,7 @@
 1. PPTist 为 AGPL-3.0 项目，本仓库**仅作交互参考，不引入、不复制其任何代码**，以避免许可证传染。
 2. Bento 的 `server/directory/` 目录为 AGPL-3.0-only，本仓库不使用该目录，仅参考其 MIT 部分的格式设计文档。
 3. 本仓库不打包任何商业字体文件，仅在配置与文档中引用系统字体名（如 DengXian、SimSun）。
+
+## 本地依赖说明
+
+`@local/slidekit` 通过 MIT 许可的发行 tarball 安装（`third_party/local-slidekit-0.2.0.tgz`，含 LICENSE 随包），不依赖 npm registry。升级方式：`git clone https://github.com/SamuelSupe/slidekit && cd slidekit && npm ci && npm pack`，将新 tgz 放入 third_party/ 并更新 package.json 的 file: 引用。

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-// @ts-expect-error — SlideKit ships JSDoc types; its package is installed locally.
+// SlideKit is installed locally from the release tarball (@local/slidekit).
 import { createEditor } from "@local/slidekit";
 import "@local/slidekit/style.css";
 import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio } from "../model";
