@@ -193,6 +193,7 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     }
     if (e.type === "chart") {
       validateChartShape(e, p, err);
+      checkChartMagnitude(e, p, warn, scale);
     }
     if (e.type === "media") {
       validateMediaElement(e, p, err);
@@ -458,6 +459,31 @@ function checkMagnitude(e: TextElementShaped, p: string, warn: Sink["warn"], sca
 interface TextElementShaped {
   id?: unknown;
   fontSize?: unknown;
+}
+
+/** 4K magnitude check for chart option fontSize leaves (warning only). */
+function checkChartMagnitude(e: Record<string, unknown>, p: string, warn: Sink["warn"], scale: number): void {
+  const option = e.option as Record<string, unknown> | undefined;
+  if (!option || typeof option !== "object") return;
+  const floor = FONT_FLOOR_BODY * scale;
+  const walk = (v: unknown, path: string): void => {
+    if (Array.isArray(v)) {
+      v.forEach((item, i) => walk(item, `${path}[${i}]`));
+      return;
+    }
+    if (v === null || typeof v !== "object") return;
+    for (const [k, item] of Object.entries(v as Record<string, unknown>)) {
+      if (k === "fontSize" && isFiniteNumber(item) && (item as number) < floor) {
+        warn(
+          `${p}.option${path}.${k}`,
+          `4K magnitude: chart fontSize ${item} is below the ${Math.round(floor)} floor at scale ${scale}; warning only, not an error`,
+        );
+      } else {
+        walk(item, `${path}.${k}`);
+      }
+    }
+  };
+  walk(option, "");
 }
 
 function validateAction(a: unknown, p: string, elIds: Set<string>, err: Sink["err"]): void {

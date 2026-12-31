@@ -269,7 +269,9 @@ describe("v0.2.0 extended elements (table/chart/media/svg)", () => {
     expect((table.columns as Array<{ w: number }>).map((c) => c.w)).toEqual([250, 200, 200]);
     const opt = chart.option as Record<string, unknown>;
     expect((opt.title as { textStyle: { fontSize: number } }).textStyle.fontSize).toBe(24);
-    expect((opt.series as Array<{ label: { fontSize: number } }>)[0].label.fontSize).toBe(16);
+    expect((opt.series as Array<{ label: { fontSize: number } }>)[0].label.fontSize).toBe(22);
+    expect((opt.xAxis as { axisLabel: { fontSize: number } }).axisLabel.fontSize).toBe(22);
+    expect((opt.legend as { textStyle: { fontSize: number } }).textStyle.fontSize).toBe(22);
     // non-fontSize values untouched
     expect((opt.series as Array<{ data: number[] }>)[0].data).toEqual([1200, 1450, 1780]);
   });
@@ -343,5 +345,36 @@ describe("v0.2.0 chart source={tableId} linkage (Bento-style)", () => {
     expect((merged.xAxis as { data: string[] }).data).toEqual(["Q1", "Q2", "Q3"]);
     expect((merged.series as Array<{ name: string; data: number[] }>)[0].name).toBe("营收");
     expect((merged.series as Array<{ data: number[] }>)[0].data).toEqual([1200, 1450, 1780]);
+  });
+});
+
+describe("v0.2.0 4K magnitude regression for new elements", () => {
+  it("chart option fontSize below the floor triggers a warning with a full leaf path", () => {
+    const doc = load("table-chart.ppjs");
+    const chart = doc.slides[1].elements.find((e) => e.type === "chart") as Record<string, unknown>;
+    ((chart.option as Record<string, unknown>).series as Array<Record<string, unknown>>)[0].label = { fontSize: 20 };
+    const issues = validateDoc(doc);
+    const warns = issues.filter((i) => i.severity === "warning" && i.message.includes("chart fontSize"));
+    expect(warns.length).toBeGreaterThan(0);
+    expect(warns[0].path).toContain(".option.series[0].label.fontSize");
+  });
+
+  it("chart option fontSize at/above the floor is silent; 4:3 ratio keeps floors equal", () => {
+    const doc = load("table-chart.ppjs");
+    expect(validateDoc(doc)).toEqual([]);
+    const four3 = JSON.parse(JSON.stringify(doc)) as typeof doc;
+    four3.ratio = "4:3";
+    four3.size = { width: 2880, height: 2160 };
+    expect(validateDoc(four3).filter((i) => i.severity === "error")).toEqual([]);
+  });
+
+  it("rescalePpjs on custom canvas scales media geometry and table columns (custom ratio)", () => {
+    const doc = load("table-chart.ppjs");
+    const out = rescalePpjs(doc, { width: 2000, height: 1125 }); // factor 1125/2160
+    const media = out.slides[1].elements.find((e) => e.type === "media") as Record<string, unknown>;
+    expect(media.w).toBe(333); // 640 * (1125/2160) rounded
+    expect(media.x).toBe(1042); // 2000 * (1125/2160) rounded
+    const table = out.slides[1].elements.find((e) => e.type === "table") as Record<string, unknown>;
+    expect((table.columns as Array<{ w: number }>).map((c) => c.w)).toEqual([260, 208, 208]);
   });
 });

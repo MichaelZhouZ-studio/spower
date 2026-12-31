@@ -195,7 +195,7 @@
                 "Q3"
               ],
               "axisLabel": {
-                "fontSize": 36
+                "fontSize": 44
               }
             },
             "yAxis": {
@@ -211,13 +211,13 @@
                 ],
                 "label": {
                   "show": true,
-                  "fontSize": 32
+                  "fontSize": 44
                 }
               }
             ],
             "legend": {
               "textStyle": {
-                "fontSize": 32
+                "fontSize": 44
               }
             },
             "unknownOption": {
