@@ -9,6 +9,7 @@
 
 import {
   RATIO_SIZES,
+  ELEMENT_TYPES,
   isFiniteNumber,
   scaleOf,
   type PpjsElement,
@@ -145,6 +146,7 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     return;
   }
   const elIds = new Set<string>();
+  const elTypes = new Map<string, string>();
   slide.elements.forEach((el, j) => {
     const p = `${basePath}.elements[${j}]`;
     if (el === null || typeof el !== "object" || Array.isArray(el)) {
@@ -158,9 +160,10 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
       err(`${p}.id`, `duplicate element id "${e.id}" within this slide (same id across slides is allowed: morph continuity)`);
     } else {
       elIds.add(e.id);
+      elTypes.set(e.id, String(e.type));
     }
-    if ((e.type as string) !== "text" && (e.type as string) !== "image" && (e.type as string) !== "shape") {
-      err(`${p}.type`, `element type must be text | image | shape, got ${JSON.stringify(e.type)}`);
+    if (typeof e.type !== "string" || !ELEMENT_TYPES.includes(e.type)) {
+      err(`${p}.type`, `element type must be one of ${ELEMENT_TYPES.join(" | ")}, got ${JSON.stringify(e.type)}`);
     }
     for (const k of ["x", "y"] as const) {
       if (!isFiniteNumber(e[k])) err(`${p}.${k}`, "must be a finite number");
@@ -185,6 +188,24 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     if (e.type === "shape" && !["rect", "ellipse", "line"].includes(e.shape as string)) {
       err(`${p}.shape`, `shape must be rect | ellipse | line, got ${JSON.stringify(e.shape)}`);
     }
+    if (e.type === "table") {
+      validateTableElement(e, p, err);
+    }
+    if (e.type === "chart") {
+      validateChartShape(e, p, err);
+    }
+    if (e.type === "media") {
+      validateMediaElement(e, p, err);
+    }
+    if (e.type === "svg") {
+      if (typeof e.asset !== "string" && typeof e.markup !== "string") {
+        err(`${p}.asset`, "svg element requires asset (asset:key) or markup (string)");
+      }
+      if (e.markup !== undefined && (/<script/i.test(String(e.markup)) || /on\w+\s*=/i.test(String(e.markup)))) {
+        err(`${p}.markup`, "svg markup must not contain <script> or inline event handlers");
+      }
+      if (e.css !== undefined && typeof e.css !== "string") err(`${p}.css`, "css must be a string");
+    }
     // link targets (invariant 4)
     const link = e.link as { slideId?: unknown } | undefined;
     if (link !== undefined) {
@@ -192,6 +213,20 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
         err(`${p}.link`, "link must be an object with a slideId string");
       } else if (!slideIds.has(link.slideId)) {
         err(`${p}.link.slideId`, `link target slide "${link.slideId}" does not exist`);
+      }
+    }
+  });
+
+  // chart.source second pass: needs the full same-slide element type map
+  slide.elements.forEach((el, j) => {
+    const e = el as PpjsElement & Record<string, unknown>;
+    if (e.type === "chart" && e.source !== undefined) {
+      if (typeof e.source !== "string" || e.source.length === 0) {
+        err(`${basePath}.elements[${j}].source`, "chart source must be a non-empty element id string");
+      } else if (!elIds.has(e.source)) {
+        err(`${basePath}.elements[${j}].source`, `chart source element id "${e.source}" does not exist in this slide`);
+      } else if (elTypes.get(e.source) !== "table") {
+        err(`${basePath}.elements[${j}].source`, `chart source must reference a table element, but "${e.source}" is ${JSON.stringify(elTypes.get(e.source))}`);
       }
     }
   });
@@ -243,8 +278,133 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
   }
 }
 
-function validateTextHtml(html: string, path: string, err: Sink["err"]): void {
-  if (/<\/script/i.test(html)) {
+/** Validate a table element (Bento-shaped: columns / rows / header / style). */
+function validateTableElement(e: Record<string, unknown>, p: string, err: Sink["err"]): void {
+  const columns = e.columns;
+  if (!Array.isArray(columns) || columns.length === 0) {
+    err(`${p}.columns`, "table element requires a non-empty columns array");
+  } else {
+    columns.forEach((c, i) => {
+      const w = (c as { w?: unknown } | null)?.w;
+      if (!isFiniteNumber(w) || (w as number) <= 0) {
+        err(`${p}.columns[${i}].w`, `column width must be a positive finite number, got ${JSON.stringify(w)}`);
+      }
+    });
+  }
+  const rows = e.rows;
+  if (!Array.isArray(rows)) {
+    err(`${p}.rows`, "table element requires a rows array");
+    return;
+  }
+  const colCount = Array.isArray(columns) ? columns.length : -1;
+  rows.forEach((r, i) => {
+    if (r === null || typeof r !== "object" || Array.isArray(r)) {
+      err(`${p}.rows[${i}]`, "row must be an object");
+      return;
+    }
+    const cells = (r as { cells?: unknown }).cells;
+    if (!Array.isArray(cells)) {
+      err(`${p}.rows[${i}].cells`, "row requires a cells array");
+      return;
+    }
+    if (colCount >= 0 && cells.length !== colCount) {
+      err(`${p}.rows[${i}].cells`, `row has ${cells.length} cells but the table declares ${colCount} columns`);
+    }
+    cells.forEach((cell, k) => {
+      const cp = `${p}.rows[${i}].cells[${k}]`;
+      if (cell === null || typeof cell !== "object" || Array.isArray(cell)) {
+        err(cp, "cell must be an object");
+        return;
+      }
+      const c = cell as { html?: unknown; align?: unknown; color?: unknown; bg?: unknown; bold?: unknown };
+      if (typeof c.html !== "string") err(`${cp}.html`, "cell requires an html string");
+      else validateTextHtml(c.html, `${cp}.html`, err);
+      if (c.align !== undefined && !["left", "center", "right"].includes(c.align as string)) {
+        err(`${cp}.align`, `align must be left | center | right, got ${JSON.stringify(c.align)}`);
+      }
+      if (c.color !== undefined && typeof c.color !== "string") err(`${cp}.color`, "color must be a string");
+      if (c.bg !== undefined && typeof c.bg !== "string") err(`${cp}.bg`, "bg must be a string");
+      if (c.bold !== undefined && typeof c.bold !== "boolean") err(`${cp}.bold`, "bold must be a boolean");
+    });
+  });
+  if (e.header !== undefined && typeof e.header !== "boolean") {
+    err(`${p}.header`, "header must be a boolean");
+  }
+  const style = e.style;
+  if (style !== undefined) {
+    if (style === null || typeof style !== "object" || Array.isArray(style)) {
+      err(`${p}.style`, "style must be an object");
+    } else {
+      const st = style as Record<string, unknown>;
+      for (const key of ["headerBg", "borderColor"] as const) {
+        if (st[key] !== undefined && typeof st[key] !== "string") err(`${p}.style.${key}`, "must be a string");
+      }
+      if (st.zebra !== undefined && typeof st.zebra !== "boolean") err(`${p}.style.zebra`, "must be a boolean");
+      for (const key of ["cellPad", "radius"] as const) {
+        const v = st[key];
+        if (v !== undefined && (!isFiniteNumber(v) || (v as number) < 0)) {
+          err(`${p}.style.${key}`, "must be a non-negative finite number");
+        }
+      }
+    }
+  }
+}
+
+/** Validate the pure-JSON chart option shape (no functions, no executable strings). */
+function validateChartShape(e: Record<string, unknown>, p: string, err: Sink["err"]): void {
+  const option = e.option;
+  if (option === null || typeof option !== "object" || Array.isArray(option)) {
+    err(`${p}.option`, "chart element requires an option object (ECharts-shaped pure JSON)");
+    return;
+  }
+  const offenders: string[] = [];
+  const scan = (v: unknown, path: string): void => {
+    if (typeof v === "function") {
+      offenders.push(`${path} (function)`);
+      return;
+    }
+    if (typeof v === "string") {
+      if (/function\s*\(|=>|new\s+Function|eval\s*\(|javascript\s*:|on\w+\s*=/i.test(v)) offenders.push(`${path} (executable string)`);
+      return;
+    }
+    if (Array.isArray(v)) {
+      v.forEach((item, i) => scan(item, `${path}[${i}]`));
+      return;
+    }
+    if (v !== null && typeof v === "object") {
+      for (const [k, item] of Object.entries(v as Record<string, unknown>)) scan(item, `${path}.${k}`);
+    }
+  };
+  scan(option, "option");
+  if (offenders.length > 0) {
+    err(`${p}.option`, `chart option must be pure JSON without functions or executable strings; offenders: ${offenders.slice(0, 3).join(", ")}`);
+  }
+  if (e.preset !== undefined && typeof e.preset !== "string") {
+    err(`${p}.preset`, "preset must be a string");
+  }
+  if (e.source !== undefined && (typeof e.source !== "string" || e.source.length === 0)) {
+    err(`${p}.source`, "source must be a non-empty element id string (same-slide table)");
+  }
+}
+
+/** Validate a media element. */
+function validateMediaElement(e: Record<string, unknown>, p: string, err: Sink["err"]): void {
+  if (e.kind !== "video" && e.kind !== "audio") {
+    err(`${p}.kind`, `kind must be video | audio, got ${JSON.stringify(e.kind)}`);
+  }
+  if (typeof e.src !== "string" || e.src.length === 0) {
+    err(`${p}.src`, "media element requires a src string (data URI or asset:key)");
+  }
+  if (e.poster !== undefined && typeof e.poster !== "string") err(`${p}.poster`, "poster must be a string");
+  if (e.fit !== undefined && !["cover", "contain", "fill"].includes(e.fit as string)) {
+    err(`${p}.fit`, `fit must be cover | contain | fill, got ${JSON.stringify(e.fit)}`);
+  }
+  for (const key of ["controls", "autoplay", "loop", "muted"] as const) {
+    if (e[key] !== undefined && typeof e[key] !== "boolean") err(`${p}.${key}`, "must be a boolean");
+  }
+}
+
+function validateTextHtml(html: string, path: string, err: Sink["err"]): void {  if (/<\/script/i.test(html)) {
     err(path, 'contains "</script" — executable/unsafe content is forbidden; sanitize or keep it escaped (\\u003c)');
     return;
   }

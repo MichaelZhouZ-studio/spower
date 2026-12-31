@@ -54,7 +54,7 @@ export interface ElementLink {
 
 export interface ElementBase {
   id: string;
-  type: "text" | "image" | "shape";
+  type: "text" | "image" | "shape" | "table" | "chart" | "media" | "svg";
   x: number;
   y: number;
   w: number;
@@ -92,7 +92,82 @@ export interface ShapeElement extends ElementBase {
   strokeWidth?: number;
 }
 
-export type PpjsElement = TextElement | ImageElement | ShapeElement;
+/** Table cell: sanitized inline html subset + optional presentation hints (Bento model). */
+export interface TableCell {
+  html: string;
+  align?: "left" | "center" | "right";
+  color?: string;
+  bg?: string;
+  bold?: boolean;
+  [key: string]: unknown;
+}
+
+export interface TableRow {
+  cells: TableCell[];
+  [key: string]: unknown;
+}
+
+/** Column width in canvas coordinate units (scales linearly with size). */
+export interface TableColumn {
+  w: number;
+  [key: string]: unknown;
+}
+
+export interface TableStyle {
+  headerBg?: string;
+  zebra?: boolean;
+  borderColor?: string;
+  cellPad?: number;
+  radius?: number;
+  [key: string]: unknown;
+}
+
+export interface TableElement extends ElementBase {
+  type: "table";
+  columns: TableColumn[];
+  rows: TableRow[];
+  header?: boolean;
+  style?: TableStyle;
+}
+
+/**
+ * Chart element: `option` is an ECharts-shaped PURE-JSON object (no functions,
+ * no executable strings). `source` references a same-slide table element id.
+ */
+export interface ChartElement extends ElementBase {
+  type: "chart";
+  option: Record<string, unknown>;
+  preset?: string;
+  source?: string;
+}
+
+export interface MediaElement extends ElementBase {
+  type: "media";
+  kind: "video" | "audio";
+  src: string;
+  poster?: string;
+  fit?: "cover" | "contain" | "fill";
+  controls?: boolean;
+  autoplay?: boolean;
+  loop?: boolean;
+  muted?: boolean;
+}
+
+export interface SvgElement extends ElementBase {
+  type: "svg";
+  asset?: string;
+  markup?: string;
+  css?: string;
+}
+
+export type PpjsElement =
+  | TextElement
+  | ImageElement
+  | ShapeElement
+  | TableElement
+  | ChartElement
+  | MediaElement
+  | SvgElement;
 
 export interface Transition {
   type: string;
@@ -201,6 +276,12 @@ export interface PpjsDefaults {
   delayMs: number;
   easing: string;
   fadeInKind: "entrance" | "emphasis" | "exit" | "path";
+  tableHeader: boolean;
+  tableZebra: boolean;
+  mediaControls: boolean;
+  mediaAutoplay: boolean;
+  mediaLoop: boolean;
+  mediaMuted: boolean;
 }
 
 export const DEFAULTS: PpjsDefaults = {
@@ -215,6 +296,12 @@ export const DEFAULTS: PpjsDefaults = {
   delayMs: 0,
   easing: "ease-out",
   fadeInKind: "entrance",
+  tableHeader: true,
+  tableZebra: false,
+  mediaControls: true,
+  mediaAutoplay: false,
+  mediaLoop: false,
+  mediaMuted: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -317,6 +404,22 @@ export function newImageElement(partial: { id: string; src: string } & Partial<I
 
 export function newShapeElement(partial: { id: string; shape: ShapeElement["shape"] } & Partial<ShapeElement>): ShapeElement {
   return { ...partial, type: "shape" } as ShapeElement;
+}
+
+export function newTableElement(partial: { id: string; columns: TableColumn[]; rows: TableRow[] } & Partial<TableElement>): TableElement {
+  return { ...partial, type: "table" } as TableElement;
+}
+
+export function newChartElement(partial: { id: string; option: Record<string, unknown> } & Partial<ChartElement>): ChartElement {
+  return { ...partial, type: "chart" } as ChartElement;
+}
+
+export function newMediaElement(partial: { id: string; kind: MediaElement["kind"]; src: string } & Partial<MediaElement>): MediaElement {
+  return { ...partial, type: "media" } as MediaElement;
+}
+
+export function newSvgElement(partial: { id: string } & Partial<SvgElement>): SvgElement {
+  return { ...partial, type: "svg" } as SvgElement;
 }
 
 export function newStep(
@@ -436,16 +539,25 @@ function normalizeValue(v: unknown): unknown {
 
 function applyDefaults(obj: Record<string, unknown>): void {
   // Element base defaults
-  if (typeof obj.type === "string" && ["text", "image", "shape"].includes(obj.type)) {
+  if (typeof obj.type === "string" && ELEMENT_TYPES.includes(obj.type)) {
     if (obj.rotation === undefined) obj.rotation = DEFAULTS.rotation;
     if (obj.opacity === undefined) obj.opacity = DEFAULTS.opacity;
     if (obj.radius === undefined) obj.radius = DEFAULTS.radius;
-    if (obj.type === "image" && obj.fit === undefined) obj.fit = DEFAULTS.fit;
+    if ((obj.type === "image" || obj.type === "media") && obj.fit === undefined) obj.fit = DEFAULTS.fit;
     if (obj.type === "text") {
       if (obj.fontWeight === undefined) obj.fontWeight = DEFAULTS.fontWeight;
       if (obj.align === undefined) obj.align = DEFAULTS.align;
       if (obj.valign === undefined) obj.valign = DEFAULTS.valign;
       if (obj.lineHeight === undefined) obj.lineHeight = DEFAULTS.lineHeight;
+    }
+    if (obj.type === "table") {
+      if (obj.header === undefined) obj.header = DEFAULTS.tableHeader;
+    }
+    if (obj.type === "media") {
+      if (obj.controls === undefined) obj.controls = DEFAULTS.mediaControls;
+      if (obj.autoplay === undefined) obj.autoplay = DEFAULTS.mediaAutoplay;
+      if (obj.loop === undefined) obj.loop = DEFAULTS.mediaLoop;
+      if (obj.muted === undefined) obj.muted = DEFAULTS.mediaMuted;
     }
   }
   // Action defaults
@@ -455,6 +567,8 @@ function applyDefaults(obj: Record<string, unknown>): void {
     if (obj.type === "fadeIn" && obj.kind === undefined) obj.kind = DEFAULTS.fadeInKind;
   }
 }
+
+export const ELEMENT_TYPES: readonly string[] = ["text", "image", "shape", "table", "chart", "media", "svg"];
 
 export function isActionType(t: string): boolean {
   return ["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"].includes(t);

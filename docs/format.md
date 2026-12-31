@@ -63,3 +63,11 @@
 ## 已知近似（登记，不静默）
 
 - **rect 圆角 radius**：SlideKit 不参数化逐角圆角，适配层把 `rect + radius>0` 近似渲染为 `roundRect` 预设（固定圆角曲率）。round-trip 无损——原始 `radius` 数值经 `ppjsRadius` / `radius` 字段原样保留，仅画布预览的圆角曲率与声明的数值不严格对应。适配层 `slidekitAdapter.ts` 的 shape 分支有同源注释，warning 提示为已知降级而非 bug。
+
+## 扩展元素（v0.2.0 附加式新增）
+
+- **table**：`columns[{w}]`（w 为画布坐标单位，随 size 线性换算）、`rows[{cells[{html,align?,color?,bg?,bold?}]}]`、`header?`（默认 true，canon 省略）、`style?{headerBg,zebra?,borderColor,cellPad?,radius?}`（zebra 默认 false，canon 省略）。单元格 html 与 text 元素同一消毒白名单（b/i/u/s/code/br/span），validate 校验行列数一致、列权为正、style 字段类型。
+- **chart**：`option` 为 ECharts-shaped 纯 JSON（无函数、无可执行串——validate 拒绝 `function(`、`=>`、`new Function`、`eval(`、`javascript:`、`onXxx=`）；`preset?`；`source?` 指向同页 table 元素 id（validate 校验目标存在且类型为 table）。比例换算时 option 内全部 `fontSize` 叶子按 factor 线性缩放。
+- **media**：`kind(video|audio)`、`src`（data URI 或 asset:key）、`poster?`、`fit?`（默认 cover，同 image）、`controls?`（默认 true）、`autoplay?`（默认 false）、`loop?`（默认 false）、`muted?`（默认 true）。canon 省略以上默认值。
+- **svg**：`asset?`（asset:key）/ `markup?`（消毒 SVG 串，禁止 `<script>` 与内联事件）/ `css?`，至少提供 asset 或 markup 之一。
+- 未知字段原样保留不变量对以上新类型同样生效（含 table 顶层、chart option 内部、单元格级）。

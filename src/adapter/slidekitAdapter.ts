@@ -413,7 +413,9 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
       const deckId = uniqueId(el.id);
       const base: SlideKitElement = {
         id: deckId,
-        type: el.type,
+        // Step 2 will map table/chart/media/svg explicitly; cast keeps the
+        // compile green until the extension path is decided against SlideKit.
+        type: el.type as SlideKitElement["type"],
         x: isFiniteNumber(el.x) ? el.x : 0,
         y: isFiniteNumber(el.y) ? el.y : 0,
         width: isFiniteNumber(el.w) ? el.w : 100,
@@ -648,6 +650,24 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
 // Linear rescale (Step 5): scale geometry against the canvas height ratio
 // ---------------------------------------------------------------------------
 
+/**
+ * Scale every numeric `fontSize` leaf inside an ECharts-shaped option tree
+ * by `factor` (linear-scaling iron rule; other option values are untouched).
+ */
+function scaleOptionFontSizes(option: unknown, factor: number): unknown {
+  if (Array.isArray(option)) return option.map((v) => scaleOptionFontSizes(v, factor));
+  if (option === null || typeof option !== "object") return option;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(option as Record<string, unknown>)) {
+    if (k === "fontSize" && isFiniteNumber(v)) {
+      out[k] = round2(v * factor);
+    } else {
+      out[k] = scaleOptionFontSizes(v, factor);
+    }
+  }
+  return out;
+}
+
 export function rescalePpjs(doc: PpjsDoc, targetSize: { width: number; height: number }): PpjsDoc {
   const current = resolveSize(doc);
   const factor = current.height > 0 ? targetSize.height / current.height : 1;
@@ -670,6 +690,20 @@ export function rescalePpjs(doc: PpjsDoc, targetSize: { width: number; height: n
     if (el.type === "shape") {
       const s = el as PpjsElement & { strokeWidth?: number };
       if (isFiniteNumber(s.strokeWidth) && s.strokeWidth > 0) out.strokeWidth = Math.max(1, scaleNum(s.strokeWidth));
+    }
+    if (el.type === "table") {
+      // column widths live in the canvas coordinate space -> scale linearly
+      const t = el as PpjsElement & { columns?: Array<{ w: number; [k: string]: unknown }> };
+      if (Array.isArray(t.columns)) {
+        out.columns = t.columns.map((c) => ({ ...c, w: Math.max(1, scaleNum(c.w)) }));
+      }
+    }
+    if (el.type === "chart") {
+      // chart option is ECharts-shaped: scale fontSize leaves linearly
+      const c = el as PpjsElement & { option?: Record<string, unknown> };
+      if (c.option && typeof c.option === "object") {
+        out.option = scaleOptionFontSizes(c.option, factor);
+      }
     }
     return out as PpjsElement;
   };

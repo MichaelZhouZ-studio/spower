@@ -18,6 +18,7 @@
 
 import {
   DEFAULTS,
+  ELEMENT_TYPES,
   normalize,
   type PpjsDoc,
 } from "./model";
@@ -37,18 +38,25 @@ function stripDefaults(value: unknown): unknown {
 
 function isDefaultValue(key: string, v: unknown, owner: Record<string, unknown>): boolean {
   const t = owner.type;
-  const isElement = t === "text" || t === "image" || t === "shape";
+  const isElement = typeof t === "string" && ELEMENT_TYPES.includes(t);
   const isAction = typeof t === "string" && ["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"].includes(t);
   if (isElement) {
     if (key === "rotation" && v === DEFAULTS.rotation) return true;
     if (key === "opacity" && v === DEFAULTS.opacity) return true;
     if (key === "radius" && v === DEFAULTS.radius) return true;
-    if (t === "image" && key === "fit" && v === DEFAULTS.fit) return true;
+    if ((t === "image" || t === "media") && key === "fit" && v === DEFAULTS.fit) return true;
     if (t === "text") {
       if (key === "fontWeight" && v === DEFAULTS.fontWeight) return true;
       if (key === "align" && v === DEFAULTS.align) return true;
       if (key === "valign" && v === DEFAULTS.valign) return true;
       if (key === "lineHeight" && v === DEFAULTS.lineHeight) return true;
+    }
+    if (t === "table" && key === "header" && v === DEFAULTS.tableHeader) return true;
+    if (t === "media") {
+      if (key === "controls" && v === DEFAULTS.mediaControls) return true;
+      if (key === "autoplay" && v === DEFAULTS.mediaAutoplay) return true;
+      if (key === "loop" && v === DEFAULTS.mediaLoop) return true;
+      if (key === "muted" && v === DEFAULTS.mediaMuted) return true;
     }
   }
   if (isAction) {
@@ -56,6 +64,10 @@ function isDefaultValue(key: string, v: unknown, owner: Record<string, unknown>)
     if (key === "easing" && v === DEFAULTS.easing) return true;
     if (t === "fadeIn" && key === "kind" && v === DEFAULTS.fadeInKind) return true;
   }
+  // Nested presentation defaults (owner.type is undefined on style/cell objects):
+  // "zebra" only exists on table style, "bold" only on table cells.
+  if (key === "zebra" && v === DEFAULTS.tableZebra) return true;
+  if (key === "bold" && v === false) return true;
   return false;
 }
 

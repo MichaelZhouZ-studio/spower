@@ -162,6 +162,95 @@
             "strokeWidth": { "type": "number", "minimum": 0 }
           },
           "required": ["id", "type", "x", "y", "w", "h", "shape"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "table" },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["w"],
+                "additionalProperties": true,
+                "properties": { "w": { "type": "number", "exclusiveMinimum": 0 } }
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["cells"],
+                "additionalProperties": true,
+                "properties": {
+                  "cells": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["html"],
+                      "additionalProperties": true,
+                      "properties": {
+                        "html": { "type": "string" },
+                        "align": { "enum": ["left", "center", "right"] },
+                        "color": { "type": "string" },
+                        "bg": { "type": "string" },
+                        "bold": { "type": "boolean" }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "header": { "type": "boolean" },
+            "style": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "headerBg": { "type": "string" },
+                "zebra": { "type": "boolean" },
+                "borderColor": { "type": "string" },
+                "cellPad": { "type": "number", "minimum": 0 },
+                "radius": { "type": "number", "minimum": 0 }
+              }
+            }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "columns", "rows"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "chart" },
+            "option": { "type": "object", "additionalProperties": true },
+            "preset": { "type": "string" },
+            "source": { "type": "string", "minLength": 1 }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "option"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "media" },
+            "kind": { "enum": ["video", "audio"] },
+            "src": { "type": "string", "minLength": 1 },
+            "poster": { "type": "string" },
+            "fit": { "enum": ["cover", "contain", "fill"] },
+            "controls": { "type": "boolean" },
+            "autoplay": { "type": "boolean" },
+            "loop": { "type": "boolean" },
+            "muted": { "type": "boolean" }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "kind", "src"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "svg" },
+            "asset": { "type": "string" },
+            "markup": { "type": "string" },
+            "css": { "type": "string" }
+          },
+          "required": ["id", "type", "x", "y", "w", "h"]
         }
       ]
     },

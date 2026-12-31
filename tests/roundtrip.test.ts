@@ -219,3 +219,75 @@ describe("SlideKit adapter mapping", () => {
     expect(el.radius).toBe(24);
   });
 });
+
+describe("v0.2.0 extended elements (table/chart/media/svg)", () => {
+  it("table-chart fixture validates with 0 problems", () => {
+    expect(validateDoc(load("table-chart.ppjs"))).toEqual([]);
+  });
+
+  it("canon round trip preserves cells, option, unknown fields and restores defaults", () => {
+    const doc = load("table-chart.ppjs");
+    const table = doc.slides[1].elements.find((e) => e.type === "table") as Record<string, unknown>;
+    const chart = doc.slides[1].elements.find((e) => e.type === "chart") as Record<string, unknown>;
+    expect(table.customTag).toEqual({ note: "unknown field must survive" });
+    expect((chart.option as Record<string, unknown>).unknownOption).toEqual({ keep: "me" });
+    const through = parseCanon(serializeCanon(doc));
+    const t2 = through.slides[1].elements.find((e) => e.type === "table") as Record<string, unknown>;
+    const c2 = through.slides[1].elements.find((e) => e.type === "chart") as Record<string, unknown>;
+    expect(t2).toEqual(table);
+    expect(c2).toEqual(chart);
+    // defaults: header:true kept through normalize, zebra:true survives, bold:false stripped
+    expect(t2.header).toBe(true);
+    expect((t2.style as Record<string, unknown>).zebra).toBe(true);
+  });
+
+  it("diff pinpoints a single cell change", () => {
+    const a = load("table-chart.ppjs");
+    const b = JSON.parse(JSON.stringify(a));
+    const table = b.slides[1].elements.find((e: { type: string }) => e.type === "table");
+    table.rows[1].cells[1].html = "1,999";
+    const ops = diffDocs(a, b);
+    expect(ops.length).toBe(1);
+    expect(ops[0].path).toContain("rows[1].cells[1].html");
+  });
+
+  it("diff pinpoints a single option leaf change", () => {
+    const a = load("table-chart.ppjs");
+    const b = JSON.parse(JSON.stringify(a));
+    const chart = b.slides[1].elements.find((e: { type: string }) => e.type === "chart");
+    chart.option.series[0].data[0] = 999;
+    const ops = diffDocs(a, b);
+    expect(ops.length).toBe(1);
+    expect(ops[0].path).toContain("option.series[0].data[0]");
+  });
+
+  it("rescalePpjs scales table columns and chart option fontSize leaves linearly", () => {
+    const doc = load("table-chart.ppjs");
+    const out = rescalePpjs(doc, { width: 1920, height: 1080 }); // factor 0.5
+    const table = out.slides[1].elements.find((e) => e.type === "table") as Record<string, unknown>;
+    const chart = out.slides[1].elements.find((e) => e.type === "chart") as Record<string, unknown>;
+    expect((table.columns as Array<{ w: number }>).map((c) => c.w)).toEqual([250, 200, 200]);
+    const opt = chart.option as Record<string, unknown>;
+    expect((opt.title as { textStyle: { fontSize: number } }).textStyle.fontSize).toBe(24);
+    expect((opt.series as Array<{ label: { fontSize: number } }>)[0].label.fontSize).toBe(16);
+    // non-fontSize values untouched
+    expect((opt.series as Array<{ data: number[] }>)[0].data).toEqual([1200, 1450, 1780]);
+  });
+
+  const newBadCases: [string, string][] = [
+    ["bad-table-rows.ppjs", "declares 2 columns"],
+    ["bad-table-colw.ppjs", "column width"],
+    ["bad-table-celltag.ppjs", "not allowed"],
+    ["bad-chart-source.ppjs", "does not exist in this slide"],
+    ["bad-chart-exec.ppjs", "executable string"],
+    ["bad-media-kind.ppjs", 'kind must be video | audio'],
+  ];
+  for (const [file, needle] of newBadCases) {
+    it(`${file}: error mentioning ${JSON.stringify(needle)}`, () => {
+      const issues = validateDoc(load(file));
+      const errors = issues.filter((i) => i.severity === "error");
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors.some((i) => i.message.includes(needle))).toBe(true);
+    });
+  }
+});
