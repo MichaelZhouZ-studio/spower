@@ -1,0 +1,61 @@
+# `.ppjs` 格式说明（v1）
+
+`.ppjs` = Powerful Point + JSON。明文 JSON 单文件，是模型与人共同读写的唯一真源。`format` 标识 `spower/slides`。它不是 PowerPoint 系列扩展名，Office 不会抢文件关联。
+
+- 顶层字段见 `schema.json`（JSON Schema 2020-12）与 `src/model.ts`，以代码为准。
+- 资源不建 ZIP 容器：图片等资源以 `data:` URI 内嵌进顶层 `assets` 映射，字体仅引用系统字体名（`fonts[].family` / `asset` 指向 data URI 时亦为内嵌），本仓库不打包任何商业字体文件。
+
+## 格式不变量（7 条，代码为准）
+
+1. **身份头**：`format: "spower/slides"` + `version: 1` + `docId`（文档创建时铸造的 uuid，永不重生）。
+2. **附加式、向前兼容**：未知字段 parse → serialize 原样保留；旧文件必须能在新壳里打开；不复用、不删除既有字段。
+3. **纯数据**：文本为消毒内联子集（仅 `b` / `i` / `u` / `s` / `code` / `br` / `span`）；图表 / 动画配置为纯 JSON，无函数、无可执行代码。
+4. **id 即身份**：元素 id 稳定且确定性；跨页相同 `id` / `morphId` = morph 连续性；link 指向 slide id；动画 `targetShapeIds` 引用元素 id；生成器必须发确定性 id。
+5. **画布固定**：`size` 为唯一坐标空间；每页 `elements` 数组顺序即绘制顺序（z 序）。
+6. **序列化不变量**：嵌入 HTML 时每个 `<` 转义为 `\u003c`；自包含壳（`.ppjs.html`）其余字节不变，保存只替换数据块。
+7. **可校验**：校验返回带路径的问题列表（如 `slides[2].elements[1].fontSize`），不抛裸异常；拒绝更新 `version`（迁移旧版本另行处理，不在校验器内做）。
+
+## 动画字段
+
+**默认无动画**：只有显式写进该页 `steps` 才有动画。
+
+- **对齐层（PowerPoint 心智模型）**：分类 `kind: entrance|emphasis|exit|path`；触发 `trigger: onClick|withPrevious|afterPrevious`；计时 `durationMs` / `delayMs`（PowerPoint 用秒，本格式存毫秒）；效果 `effect` / `direction` / `paragraph`；顺序 `seq` / `order`；页级 `transition { type, durationMs, easing }`。总占用 = 延迟 + 持续时间。
+- **差异化层（JSON 特有，全部为可选附加字段，不得破坏对齐层）**：`parallel` / `sequence` 任意嵌套、`motionTokens` 参数化绑定、条件/状态分支、可复现 seek 标记、跨页 morph 由 `id` / `morphId` 推导、动画配方引用。
+- PPTX 导出时未映射项进 approximated / dropped 台账（保真台账，后置实现）。
+
+## 比例与尺寸规格
+
+```jsonc
+"ratio": "16:9" | "4:3" | "custom"
+```
+
+| ratio | 默认 size（4K 基准，高度 2160） | 1080 档 |
+|---|---|---|
+| `16:9` | `3840 × 2160` | `1920 × 1080` |
+| `4:3` | `2880 × 2160` | `1440 × 1080` |
+| `custom` | 用户显式给 `size { width, height }` | — |
+
+- 默认档位即 4K 基准；`size` 缺省时按 `ratio` 派生；显式声明 `size` 时以声明值为准。
+- `custom`：宽高须为正有限整数；校验时报告 `scale = height / 2160`；只保证数值合法与缩放一致，不做审美判断。
+- **线性缩放铁律**：坐标 / 字号 / 描边宽 / 圆角 / 阴影统一在声明 `size` 坐标系内，一切渲染与导出线性缩放，不做响应式重排。
+- ⚠️ **4K 量级**：数值相对 1280 基准 ×3（`fontSize: 84` → `252`，`x: 96` → `288`）。`spctl validate` 做「数值量级合理性」检查：标题字号低于 4K 基准阶梯下限时给 **warning 而非 error**。
+
+### 4K 基准阶梯（warning 阈值参考，scale 按声明 `size` 高度线性折算）
+
+| 角色 | 建议字号（4K 基准） | warning 下限 |
+|---|---|---|
+| 封面标题 | 252 | ≥ 168 |
+| 页标题 | 120 | ≥ 84 |
+| 正文 | 60 | ≥ 42 |
+| 注释 | 42 | ≥ 30 |
+
+## `.ppjs` ↔ `.ppjs.html` 数据块替换规则（自包含分发，后置实现，仅说明）
+
+- `.ppjs.html` = 固定壳（HTML/CSS/JS 渲染内核）+ 单个 `<script type="application/json" id="spower-doc">` 数据块，数据块内容即 `.ppjs` 全文。
+- 保存 `.ppjs.html` 时只替换该数据块字节，壳其余字节逐位不变（利于 diff 与缓存）。
+- 数据块内每个 `<` 转义为 `\u003c`，从根本上杜绝 `</script>` 提前闭合与标签注入；校验器对 `.ppjs` 中的 `</script>` 序列同样按此转义规则检查。
+
+## canonical 序列化（`spctl canon`）
+
+- 固定键序、keyframes / steps / actions 按稳定键排序、省略等于默认值的字段。
+- `canon(canon(x)) === canon(x)`（幂等）且 parse(canon(x)) 与 parse(x) 语义等价，保证 **lossless round trip**。
