@@ -63,6 +63,8 @@
 ## 已知近似（登记，不静默）
 
 - **rect 圆角 radius**：SlideKit 不参数化逐角圆角，适配层把 `rect + radius>0` 近似渲染为 `roundRect` 预设（固定圆角曲率）。round-trip 无损——原始 `radius` 数值经 `ppjsRadius` / `radius` 字段原样保留，仅画布预览的圆角曲率与声明的数值不严格对应。适配层 `slidekitAdapter.ts` 的 shape 分支有同源注释，warning 提示为已知降级而非 bug。
+- **charts-lite 覆盖边界**：`renderChartSvg`（`src/app/surfaces.ts`）只实现 bar / line / pie 三类 series；其余 ECharts series 类型不渲染（画布显示占位框），validate 不拒绝（ECharts-shaped option 仍是合法纯 JSON）。v0.3.0 不扩展图表类型。
+- **present 首帧注入时序**（v0.2.0 登记 → v0.3.0 处理结论）：v0.2.0 演示中扩展元素表面注入靠 `change` 事件兜底，可能首帧晚一拍；v0.3.0 动画引擎上线时改为**present 启动时对当前页做首帧同步注入**（依据见 docs/reports/v0.3.0.md）。
 
 ## 扩展元素（v0.2.0 附加式新增）
 
