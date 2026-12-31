@@ -9,4 +9,7 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  test: {
+    exclude: ["vendor/**", "node_modules/**", "dist/**"],
+  },
 });

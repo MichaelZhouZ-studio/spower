@@ -1,0 +1,221 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { normalize, resolveSize, scaleOf, createStarterDeck, mintId, type PpjsDoc } from "../src/model";
+import { serializeCanon, parseCanon } from "../src/canon";
+import { validateDoc } from "../src/validate";
+import { diffDocs } from "../src/diff";
+import { savePpjsFile } from "../src/io/saveFile";
+import { toSlideKit, fromSlideKit, rescalePpjs } from "../src/adapter/slidekitAdapter";
+
+const FIX = (name: string) => resolve(__dirname, "fixtures", name);
+const read = (name: string) => readFileSync(FIX(name), "utf8");
+const load = (name: string): PpjsDoc => parseCanon(read(name));
+
+describe("canonical round trip", () => {
+  it("canon(canon(x)) is byte-identical (idempotent)", () => {
+    const once = serializeCanon(load("minimal.ppjs"));
+    const twice = serializeCanon(parseCanon(once));
+    expect(twice).toBe(once);
+  });
+
+  it("parse(canon(x)) deep-equals normalized parse(x)", () => {
+    const doc = load("v1.ppjs");
+    const canon = serializeCanon(doc);
+    expect(parseCanon(canon)).toEqual(normalize(JSON.parse(read("v1.ppjs"))));
+  });
+
+  it("unknown fields survive canon and the SlideKit adapter round trip", () => {
+    const raw = JSON.parse(read("v1.ppjs")) as Record<string, unknown>;
+    raw.customTopLevel = { keep: true, nested: { list: [1, 2] } };
+    (raw.slides as Record<string, unknown>[])[2].futureSlideField = "kept";
+    ((raw.slides as Record<string, unknown>[])[2].elements as Record<string, unknown>[])[0].futureElementField = 42;
+    const doc = normalize(raw);
+    const throughCanon = parseCanon(serializeCanon(doc));
+    expect((throughCanon as unknown as Record<string, unknown>).customTopLevel).toEqual({ keep: true, nested: { list: [1, 2] } });
+    expect((throughCanon.slides[2] as unknown as Record<string, unknown>).futureSlideField).toBe("kept");
+    expect(((throughCanon.slides[2].elements[0] as unknown) as Record<string, unknown>).futureElementField).toBe(42);
+
+    const deck = toSlideKit(throughCanon).value;
+    const back = fromSlideKit(deck).value;
+    expect((back as unknown as Record<string, unknown>).customTopLevel).toEqual({ keep: true, nested: { list: [1, 2] } });
+    expect((back.slides[2] as unknown as Record<string, unknown>).futureSlideField).toBe("kept");
+    expect(((back.slides[2].elements[0] as unknown) as Record<string, unknown>).futureElementField).toBe(42);
+  });
+
+  it("save → load → save is byte-identical (write-then-read-back discipline)", () => {
+    const tmp = resolve(__dirname, "out", "roundtrip-tmp.ppjs");
+    const doc = load("v1.ppjs");
+    savePpjsFile(tmp, doc);
+    const first = readFileSync(tmp, "utf8");
+    savePpjsFile(tmp, parseCanon(first));
+    expect(readFileSync(tmp, "utf8")).toBe(first);
+  });
+});
+
+describe("validation", () => {
+  it("minimal fixture: OK, 0 problems", () => {
+    expect(validateDoc(load("minimal.ppjs"))).toEqual([]);
+  });
+
+  const badCases: [string, string][] = [
+    ["bad-format.ppjs", "format"],
+    ["bad-version.ppjs", "version"],
+    ["bad-duplicate-id.ppjs", "duplicate element id"],
+    ["bad-target.ppjs", "does not exist in this slide"],
+    ["bad-order.ppjs", "continuous"],
+    ["bad-duration.ppjs", "non-negative"],
+    ["bad-script.ppjs", "</script"],
+    ["bad-tag.ppjs", "not allowed"],
+    ["bad-custom-nosize.ppjs", "custom"],
+  ];
+  for (const [file, needle] of badCases) {
+    it(`${file}: error with a path mentioning ${JSON.stringify(needle)}`, () => {
+      const issues = validateDoc(load(file));
+      const errors = issues.filter((i) => i.severity === "error");
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors.some((i) => i.message.includes(needle))).toBe(true);
+      expect(errors[0].path).not.toBe("");
+    });
+  }
+
+  it("4K magnitude: small title fontSize triggers warning, not error", () => {
+    const doc = load("minimal.ppjs");
+    (doc.slides[0].elements[0] as { fontSize: number }).fontSize = 60; // title floor 84
+    const issues = validateDoc(doc);
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(issues.some((i) => i.severity === "warning" && i.path.endsWith(".fontSize") && i.message.includes("4K magnitude"))).toBe(true);
+  });
+
+  it("same element id across slides is legal (morph continuity)", () => {
+    const doc = load("v1.ppjs");
+    const ids = doc.slides.map((s) => s.elements.map((e) => e.id).join(","));
+    expect(ids[1]).toContain("subtitle");
+    expect(ids[2]).toContain("subtitle");
+    expect(validateDoc(doc)).toEqual([]);
+  });
+});
+
+describe("ratio derivation and custom scale", () => {
+  it("derives 4K sizes for 16:9 and 4:3", () => {
+    expect(resolveSize({ ratio: "16:9" })).toEqual({ width: 3840, height: 2160 });
+    expect(resolveSize({ ratio: "4:3" })).toEqual({ width: 2880, height: 2160 });
+  });
+
+  it("declared size wins over ratio default", () => {
+    expect(resolveSize({ ratio: "16:9", size: { width: 1920, height: 1080 } })).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it("custom reports scale = height / 2160", () => {
+    const doc = load("ratio-custom.ppjs");
+    expect(scaleOf(resolveSize(doc))).toBeCloseTo(1125 / 2160);
+    const issues = validateDoc(doc);
+    expect(issues.some((i) => i.path === "size" && i.message.includes("scale ="))).toBe(true);
+  });
+
+  it("rescalePpjs scales geometry linearly by height factor", () => {
+    const doc = load("ratio-4x3.ppjs"); // 2880x2160
+    const scaled = rescalePpjs(doc, { width: 1440, height: 1080 });
+    expect(scaled.size).toEqual({ width: 1440, height: 1080 });
+    const el = scaled.slides[1].elements[2] as { x: number; w: number; shape: string; strokeWidth?: number };
+    expect(el.x).toBe(144);
+    expect(el.w).toBe(600);
+    expect(el.strokeWidth).toBe(3);
+  });
+});
+
+describe("escaping and identity invariants", () => {
+  it("canon output escapes every < as \\u003c", () => {
+    const doc = load("minimal.ppjs");
+    (doc.slides[0].elements[1] as { html: string }).html = "a<b tag & stuff";
+    const text = serializeCanon(doc);
+    expect(text).not.toMatch(/</);
+    expect(text).toContain("\\u003c");
+    expect((parseCanon(text).slides[0].elements[1] as { html: string }).html).toBe("a<b tag & stuff");
+  });
+
+  it("docId is minted once and preserved; format/version unchanged", () => {
+    const doc = createStarterDeck("t");
+    const back = fromSlideKit(toSlideKit(doc).value).value;
+    expect(back.docId).toBe(doc.docId);
+    expect(back.format).toBe("spower/slides");
+    expect(back.version).toBe(1);
+  });
+
+  it("mintId is deterministic and collision-free", () => {
+    const doc = createStarterDeck("t");
+    expect(mintId(doc, "slide")).toBe("slide-1");
+    doc.slides.push({ ...doc.slides[0], id: "s2", elements: [], steps: [] });
+    expect(mintId(doc, "slide")).toBe("slide-1");
+    doc.slides.push({ ...doc.slides[0], id: "slide-1", elements: [], steps: [] });
+    expect(mintId(doc, "slide")).toBe("slide-2");
+  });
+});
+
+describe("spctl diff semantics (library level)", () => {
+  it("v1 vs v2 differs in exactly one place: slides[2].steps[0].actions[0].durationMs", () => {
+    const ops = diffDocs(load("v1.ppjs"), load("v2.ppjs"));
+    expect(ops).toHaveLength(1);
+    expect(ops[0].op).toBe("change");
+    expect(ops[0].path).toBe("slides[2].steps[0].actions[0].durationMs");
+    expect(ops[0].before).toBe(600);
+    expect(ops[0].after).toBe(300);
+  });
+
+  it("canon output of v1 and v2 also differs in exactly one place", () => {
+    const ops = diffDocs(parseCanon(serializeCanon(load("v1.ppjs"))), parseCanon(serializeCanon(load("v2.ppjs"))));
+    expect(ops).toHaveLength(1);
+  });
+});
+
+describe("SlideKit adapter mapping", () => {
+  it("maps px→pt (×0.75) and back without drift for typical sizes", () => {
+    const doc = load("minimal.ppjs");
+    const deck = toSlideKit(doc).value;
+    expect(deck.width).toBe(3840);
+    expect(deck.height).toBe(2160);
+    const t = deck.slides[0].elements[0];
+    expect(t.fontSize).toBe(189); // 252px * 0.75
+    const back = fromSlideKit(deck).value;
+    expect((back.slides[0].elements[0] as { fontSize: number }).fontSize).toBe(252);
+  });
+
+  it("remaps duplicate element ids across slides and restores them", () => {
+    const doc = load("v1.ppjs"); // "subtitle" exists on slides 2 and 3
+    const deck = toSlideKit(doc).value;
+    const deckIds = deck.slides.flatMap((s) => s.elements.map((e) => e.id));
+    expect(new Set(deckIds).size).toBe(deckIds.length); // globally unique
+    const back = fromSlideKit(deck).value;
+    expect((back.slides[1].elements[1] as { id: string }).id).toBe("subtitle");
+    expect((back.slides[2].elements[0] as { id: string }).id).toBe("subtitle");
+  });
+
+  it("preserves steps (animations) through the adapter", () => {
+    const doc = load("v1.ppjs");
+    const back = fromSlideKit(toSlideKit(doc).value).value;
+    expect(back.slides[1].steps).toEqual(doc.slides[1].steps);
+  });
+
+  it("converts <b>/<br> html to Tiptap and back", () => {
+    const doc = load("minimal.ppjs");
+    (doc.slides[0].elements[1] as { html: string }).html = "普通<b>加粗</b><br>第二行<i>斜体</i>";
+    const deck = toSlideKit(doc).value;
+    const content = deck.slides[0].elements[1].content as { content: { type: string; marks?: { type: string }[]; text?: string }[] };
+    const para = content.content[0];
+    expect(para.type).toBe("paragraph");
+    expect(para.content?.some((n) => n.type === "hardBreak")).toBe(true);
+    expect(para.content?.some((n) => n.marks?.some((m) => m.type === "bold"))).toBe(true);
+    const back = fromSlideKit(deck).value;
+    expect((back.slides[0].elements[1] as { html: string }).html).toBe("普通<b>加粗</b><br>第二行<i>斜体</i>");
+  });
+
+  it("shape rect with radius maps to roundRect and restores radius", () => {
+    const doc = load("v1.ppjs");
+    const deck = toSlideKit(doc).value;
+    expect(deck.slides[1].elements[2].shape).toBe("roundRect");
+    const back = fromSlideKit(deck).value;
+    const el = back.slides[1].elements[2] as { shape: string; radius?: number };
+    expect(el.shape).toBe("rect");
+    expect(el.radius).toBe(24);
+  });
+});

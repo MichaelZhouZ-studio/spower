@@ -1,0 +1,201 @@
+{
+  "assets": {},
+  "docId": "11111111-2222-4333-8444-555555555555",
+  "fonts": [],
+  "format": "spower/slides",
+  "meta": {
+    "author": "",
+    "company": "",
+    "event": "",
+    "subject": ""
+  },
+  "motionTokens": {
+    "fast": 300,
+    "normal": 600,
+    "slow": 1200
+  },
+  "ratio": "16:9",
+  "size": {
+    "height": 2160,
+    "width": 3840
+  },
+  "slides": [
+    {
+      "background": "#101418",
+      "elements": [
+        {
+          "color": "#F2F0EA",
+          "fontSize": 252,
+          "fontWeight": 800,
+          "h": 540,
+          "html": "标题",
+          "id": "title",
+          "type": "text",
+          "w": 3264,
+          "x": 288,
+          "y": 900
+        }
+      ],
+      "id": "s1",
+      "name": "封面",
+      "steps": []
+    },
+    {
+      "background": "#101418",
+      "elements": [
+        {
+          "color": "#F2F0EA",
+          "fontSize": 120,
+          "h": 300,
+          "html": "第二页标题",
+          "id": "title",
+          "type": "text",
+          "w": 3264,
+          "x": 288,
+          "y": 180
+        },
+        {
+          "color": "#F2F0EA",
+          "fontSize": 84,
+          "h": 240,
+          "html": "副标题",
+          "id": "subtitle",
+          "type": "text",
+          "w": 3264,
+          "x": 288,
+          "y": 600
+        },
+        {
+          "fill": "#22303c",
+          "h": 600,
+          "id": "box1",
+          "radius": 24,
+          "shape": "rect",
+          "stroke": "#FF9E8A",
+          "strokeWidth": 6,
+          "type": "shape",
+          "w": 1200,
+          "x": 288,
+          "y": 1000
+        }
+      ],
+      "id": "s2",
+      "name": "正文",
+      "steps": [
+        {
+          "actions": [
+            {
+              "durationMs": 600,
+              "effect": "fade",
+              "targetShapeIds": [
+                "title"
+              ],
+              "type": "fadeIn"
+            }
+          ],
+          "id": "step-1",
+          "order": 0,
+          "trigger": {
+            "type": "onClick"
+          }
+        },
+        {
+          "actions": [
+            {
+              "actions": [
+                {
+                  "durationMs": 800,
+                  "dx": 0,
+                  "dy": -72,
+                  "targetShapeIds": [
+                    "box1"
+                  ],
+                  "type": "move"
+                },
+                {
+                  "durationMs": 200,
+                  "type": "wait"
+                }
+              ],
+              "type": "parallel"
+            }
+          ],
+          "id": "step-2",
+          "order": 1,
+          "trigger": {
+            "type": "onClick"
+          }
+        },
+        {
+          "actions": [
+            {
+              "durationMs": 600,
+              "effect": "fade",
+              "kind": "exit",
+              "targetShapeIds": [
+                "subtitle"
+              ],
+              "type": "fadeOut"
+            }
+          ],
+          "id": "step-3",
+          "order": 2,
+          "trigger": {
+            "type": "withPrevious"
+          }
+        }
+      ]
+    },
+    {
+      "background": "#101418",
+      "elements": [
+        {
+          "color": "#F2F0EA",
+          "fontSize": 84,
+          "h": 240,
+          "html": "第三页副标题（与第二页同 id：morph 连续性）",
+          "id": "subtitle",
+          "type": "text",
+          "w": 3264,
+          "x": 288,
+          "y": 600
+        }
+      ],
+      "id": "s3",
+      "name": "结尾",
+      "notes": "第三页备注",
+      "steps": [
+        {
+          "actions": [
+            {
+              "durationMs": 600,
+              "effect": "fade",
+              "targetShapeIds": [
+                "subtitle"
+              ],
+              "type": "fadeIn"
+            }
+          ],
+          "id": "step-1",
+          "order": 0,
+          "trigger": {
+            "type": "afterPrevious"
+          }
+        }
+      ],
+      "transition": {
+        "durationMs": 600,
+        "easing": "ease-in-out",
+        "type": "morph"
+      }
+    }
+  ],
+  "theme": {
+    "accent": "#FF9E8A",
+    "background": "#101418",
+    "color": "#F2F0EA",
+    "fontFamily": "DengXian, SimSun, sans-serif"
+  },
+  "title": "V1",
+  "version": 1
+}

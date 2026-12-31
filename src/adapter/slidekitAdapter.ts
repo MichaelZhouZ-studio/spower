@@ -1,0 +1,700 @@
+/**
+ * .ppjs ↔ SlideKit working-format adapter.
+ *
+ * Confirmed from vendor/slidekit sources (see docs/reports/v0.1.0.md):
+ * - SlideKit Deck: { schemaVersion: 1, title, width, height, slides, assets };
+ *   positions in logical px (canvas 100–10000), fonts in POINTS (72pt = 1in,
+ *   so pt = px * 0.75); ids must be unique across slides AND elements;
+ *   text is a restricted Tiptap tree (marks: bold/italic/underline/textStyle);
+ *   images reference assets {data: PNG/JPEG data URI, width, height, name}.
+ * - Its validator ignores unknown fields, so we pass .ppjs extras through
+ *   on slides/elements and attach a `ppjs` sidecar object on the deck for
+ *   doc-level fields (format/version/docId/ratio/theme/meta/fonts/tokens +
+ *   unknown top-level fields). Nothing is dropped (format invariant 2).
+ *
+ * Lossy spots (recorded in returned `warnings`, exported to a fidelity
+ * ledger later): strike `s` (no SlideKit mark), `code` (mapped to a
+ * monospace textStyle), list nodes (flattened), stroke widths clamped to
+ * 0–30, non-hex colors sanitized, non-PNG/JPEG image assets skipped.
+ */
+
+import {
+  RATIO_SIZES,
+  isFiniteNumber,
+  mintDocId,
+  resolveSize,
+  type PpjsDoc,
+  type PpjsElement,
+  type PpjsAction,
+  type Slide,
+} from "../model";
+
+// ---------------------------------------------------------------------------
+// Public types
+// ---------------------------------------------------------------------------
+
+export interface SlideKitAsset {
+  data: string;
+  width: number;
+  height: number;
+  name: string;
+  [key: string]: unknown;
+}
+
+export interface SlideKitDeck {
+  schemaVersion: 1;
+  title: string;
+  width: number;
+  height: number;
+  slides: SlideKitSlide[];
+  assets: Record<string, SlideKitAsset>;
+  /** Adapter sidecar carrying .ppjs doc-level fields; ignored by SlideKit. */
+  ppjs?: PpjsSidecar;
+  [key: string]: unknown;
+}
+
+export interface SlideKitSlide {
+  id: string;
+  name: string;
+  background: string;
+  elements: SlideKitElement[];
+  [key: string]: unknown;
+}
+
+export interface SlideKitElement {
+  id: string;
+  type: "text" | "shape" | "image";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  locked: boolean;
+  [key: string]: unknown;
+}
+
+export interface PpjsSidecar {
+  format: string;
+  version: number;
+  docId: string;
+  ratio: string;
+  theme?: unknown;
+  meta?: unknown;
+  fonts?: unknown;
+  motionTokens?: unknown;
+  /** Unknown top-level .ppjs fields, preserved verbatim. */
+  extras: Record<string, unknown>;
+}
+
+export interface AdapterResult<T> {
+  value: T;
+  warnings: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const PX_TO_PT = 72 / 96;
+const PT_TO_PX = 96 / 72;
+
+function sanitizeColor(v: unknown, fallback: string, warnings: string[], where: string): string {
+  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) return v;
+  if (typeof v === "string" && /^#[0-9a-fA-F]{3}$/.test(v)) {
+    return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+  }
+  warnings.push(`${where}: color ${JSON.stringify(v)} is not hex; using ${fallback}`);
+  return fallback;
+}
+
+function sanitizeFontFamily(v: unknown, fallback: string, warnings: string[], where: string): string {
+  // SlideKit font name rule: [\p{L}\p{N} ,._-]{1,100}
+  if (typeof v === "string" && /^[\p{L}\p{N} ,._-]{1,100}$/u.test(v)) return v;
+  if (typeof v === "string" && v.length > 0) {
+    const cleaned = v.replace(/[^\p{L}\p{N} ,._-]/gu, "").slice(0, 100).trim();
+    if (cleaned.length > 0) {
+      warnings.push(`${where}: fontFamily ${JSON.stringify(v)} sanitized to ${JSON.stringify(cleaned)}`);
+      return cleaned;
+    }
+  }
+  warnings.push(`${where}: fontFamily invalid; using ${JSON.stringify(fallback)}`);
+  return fallback;
+}
+
+function escapeHtmlText(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function unescapeHtmlText(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+/** PNG/JPEG intrinsic dimensions from a data URI header (no full decode). */
+function imageDataSize(dataUri: string): { width: number; height: number } | null {
+  const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(dataUri);
+  if (!m) return null;
+  const bin = Buffer.from(m[2], "base64");
+  if (m[1] === "png" && bin.length > 24 && bin.readUInt32BE(12) === 0x49484452) {
+    return { width: bin.readUInt32BE(16), height: bin.readUInt32BE(20) };
+  }
+  if (m[1] === "jpeg") {
+    let off = 2;
+    while (off + 9 < bin.length) {
+      if (bin[off] !== 0xff) { off++; continue; }
+      const marker = bin[off + 1];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { off += 2; continue; }
+      const len = bin.readUInt16BE(off + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { width: bin.readUInt16BE(off + 7), height: bin.readUInt16BE(off + 5) };
+      }
+      off += 2 + len;
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// .ppjs inline html → Tiptap tree
+// ---------------------------------------------------------------------------
+
+type TiptapMark = { type: string; attrs?: Record<string, unknown> };
+type TiptapNode = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: TiptapMark[]; content?: TiptapNode[] };
+
+interface Run {
+  text: string;
+  marks: TiptapMark[];
+}
+
+function markKey(marks: TiptapMark[]): string {
+  return marks.map((m) => `${m.type}:${JSON.stringify(m.attrs ?? {})}`).join("|");
+}
+
+function mergeRuns(runs: Run[]): TiptapNode[] {
+  const nodes: TiptapNode[] = [];
+  for (const run of runs) {
+    const prev = nodes[nodes.length - 1];
+    if (prev && prev.type === "text" && prev.marks && markKey(prev.marks) === markKey(run.marks)) {
+      prev.text += run.text;
+    } else {
+      nodes.push({ type: "text", text: run.text, ...(run.marks.length ? { marks: run.marks } : {}) });
+    }
+  }
+  return nodes.filter((n) => (n.text ?? "").length > 0);
+}
+
+/** Convert the sanitized inline subset to a single-paragraph Tiptap doc. */
+export function htmlToTiptap(html: string, warnings: string[], where: string): TiptapNode {
+  const runs: (Run | { br: true })[] = [];
+  interface OpenTag {
+    name: string;
+    addedMarks: TiptapMark[];
+  }
+  const openTags: OpenTag[] = [];
+  const currentMarks = (): TiptapMark[] => openTags.flatMap((t) => t.addedMarks);
+  let i = 0;
+  let text = "";
+  const flush = () => {
+    if (text) runs.push({ text, marks: currentMarks() });
+    text = "";
+  };
+  const warnSpanStyle = (prop: string) => warnings.push(`${where}: span style ${prop} is approximated/dropped`);
+
+  while (i < html.length) {
+    if (html[i] === "<") {
+      const end = html.indexOf(">", i);
+      if (end === -1) { text += html[i]; i++; continue; }
+      const tag = html.slice(i + 1, end);
+      i = end + 1;
+      const closing = tag.startsWith("/");
+      const name = (closing ? tag.slice(1) : tag).trim().toLowerCase();
+      flush();
+      if (closing) {
+        const idx = openTags.map((t) => t.name).lastIndexOf(name);
+        if (idx !== -1) openTags.splice(idx, openTags.length - idx);
+        continue;
+      }
+      switch (name) {
+        case "br":
+          runs.push({ br: true });
+          break;
+        case "b":
+          openTags.push({ name, addedMarks: [{ type: "bold", attrs: {} }] });
+          break;
+        case "i":
+          openTags.push({ name, addedMarks: [{ type: "italic", attrs: {} }] });
+          break;
+        case "u":
+          openTags.push({ name, addedMarks: [{ type: "underline", attrs: {} }] });
+          break;
+        case "s":
+          openTags.push({ name, addedMarks: [] });
+          warnings.push(`${where}: strikethrough <s> has no SlideKit mark; rendered as plain text`);
+          break;
+        case "code":
+          openTags.push({ name, addedMarks: [{ type: "textStyle", attrs: { fontFamily: "Courier New" } }] });
+          warnings.push(`${where}: <code> approximated as monospace textStyle`);
+          break;
+        case "span": {
+          const attrs: Record<string, unknown> = {};
+          const attrsMatch = /style\s*=\s*"([^"]*)"/i.exec(tag);
+          if (attrsMatch) {
+            for (const decl of attrsMatch[1].split(";")) {
+              const dm = /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(decl);
+              if (!dm) continue;
+              const [, prop, value] = dm;
+              if (prop.toLowerCase() === "color") {
+                const c = sanitizeColor(value, "#000000", warnings, where);
+                if (/^#[0-9a-fA-F]{6}$/.test(c)) attrs.color = c;
+              } else if (prop.toLowerCase() === "font-size") {
+                const fm = /^([\d.]+)\s*px$/.exec(value);
+                if (fm) {
+                  const pt = Math.min(256, Math.max(1, round2(parseFloat(fm[1]) * PX_TO_PT)));
+                  attrs.fontSize = `${pt}pt`;
+                } else warnSpanStyle(`font-size: ${value}`);
+              } else {
+                warnSpanStyle(`${prop}: ${value}`);
+              }
+            }
+          }
+          openTags.push({ name, addedMarks: Object.keys(attrs).length > 0 ? [{ type: "textStyle", attrs }] : [] });
+          break;
+        }
+        default:
+          warnings.push(`${where}: unexpected tag <${name}> kept as text`);
+          text += `<${tag}>`;
+          break;
+      }
+    } else {
+      text += html[i];
+      i++;
+    }
+  }
+  flush();
+
+  // split runs at <br> into paragraphs? SlideKit hardBreak keeps one paragraph.
+  const content: TiptapNode[] = [];
+  let pending: Run[] = [];
+  for (const run of runs) {
+    if ("br" in run) {
+      content.push(...mergeRuns(pending));
+      content.push({ type: "hardBreak" });
+      pending = [];
+    } else {
+      pending.push(run);
+    }
+  }
+  content.push(...mergeRuns(pending));
+  // hardBreaks must not be trailing
+  while (content.length > 0 && content[content.length - 1].type === "hardBreak") content.pop();
+  return { type: "doc", content: [{ type: "paragraph", content }] };
+}
+
+// ---------------------------------------------------------------------------
+// Tiptap tree → .ppjs inline html
+// ---------------------------------------------------------------------------
+
+export function tiptapToHtml(doc: TiptapNode, warnings: string[], where: string): string {
+  const out: string[] = [];
+  const renderInline = (nodes: TiptapNode[] | undefined, marks: TiptapMark[]) => {
+    for (const node of nodes ?? []) {
+      const markList = [...marks, ...(node.marks ?? [])];
+      if (node.type === "text") {
+        const text = escapeHtmlText(node.text ?? "");
+        let html = text;
+        for (const mark of markList) {
+          if (mark.type === "bold") html = `<b>${html}</b>`;
+          else if (mark.type === "italic") html = `<i>${html}</i>`;
+          else if (mark.type === "underline") html = `<u>${html}</u>`;
+          else if (mark.type === "textStyle") {
+            const attrs = mark.attrs ?? {};
+            const style: string[] = [];
+            if (typeof attrs.color === "string") style.push(`color: ${attrs.color}`);
+            if (typeof attrs.fontSize === "string") {
+              const pt = parseFloat(attrs.fontSize);
+              if (isFiniteNumber(pt)) style.push(`font-size: ${round2(pt * PT_TO_PX)}px`);
+            }
+            if (typeof attrs.fontFamily === "string" && attrs.fontFamily === "Courier New") {
+              // approximate <code> back
+              html = `<code>${html}</code>`;
+              continue;
+            }
+            if (style.length > 0) html = `<span style="${style.join("; ")}">${html}</span>`;
+          }
+        }
+        out.push(html);
+      } else if (node.type === "hardBreak") {
+        out.push("<br>");
+      } else if (node.type === "paragraph") {
+        renderInline(node.content, markList);
+      } else if (node.type === "bulletList" || node.type === "orderedList" || node.type === "listItem") {
+        warnings.push(`${where}: list node <${node.type}> flattened into lines`);
+        renderInline(node.content, marks);
+        out.push("<br>");
+      } else {
+        warnings.push(`${where}: unsupported rich-text node <${node.type}> dropped`);
+      }
+    }
+  };
+  renderInline(doc.content, []);
+  return out.join("");
+}
+
+// ---------------------------------------------------------------------------
+// toSlideKit
+// ---------------------------------------------------------------------------
+
+export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
+  const warnings: string[] = [];
+  const size = resolveSize(doc);
+  const usedIds = new Set<string>();
+  const assets: Record<string, SlideKitAsset> = {};
+
+  const deck: SlideKitDeck = {
+    schemaVersion: 1,
+    title: typeof doc.title === "string" ? doc.title.slice(0, 500) : "未命名演示文稿",
+    width: size.width,
+    height: size.height,
+    slides: [],
+    assets,
+  };
+
+  // doc-level sidecar (everything SlideKit does not own)
+  const knownDocKeys = new Set([
+    "format", "version", "docId", "title", "ratio", "size", "theme",
+    "meta", "assets", "fonts", "motionTokens", "slides",
+  ]);
+  const extras: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(doc)) {
+    if (!knownDocKeys.has(k)) extras[k] = v;
+  }
+  deck.ppjs = {
+    format: doc.format,
+    version: doc.version,
+    docId: doc.docId,
+    ratio: doc.ratio,
+    theme: doc.theme,
+    meta: doc.meta,
+    fonts: doc.fonts,
+    motionTokens: doc.motionTokens,
+    extras,
+  };
+
+  const uniqueId = (base: string): string => {
+    if (!usedIds.has(base)) {
+      usedIds.add(base);
+      return base;
+    }
+    let n = 1;
+    while (usedIds.has(`${base}@${n}`)) n++;
+    const id = `${base}@${n}`;
+    usedIds.add(id);
+    return id;
+  };
+
+  // assets: key → prefixed id (deterministic; avoids collisions with element ids)
+  const assetIdOf = (key: string): string => uniqueId(`ppjsAsset-${key}`);
+
+  doc.slides.forEach((slide, si) => {
+    const deckSlide: SlideKitSlide = {
+      id: uniqueId(slide.id),
+      name: typeof slide.name === "string" && slide.name.length > 0 ? slide.name : `幻灯片 ${si + 1}`,
+      background: sanitizeColor(slide.background, "#ffffff", warnings, `slides[${si}].background`),
+      elements: [],
+    };
+    if (slide.background !== deckSlide.background) {
+      deckSlide.ppjsBackground = slide.background;
+    }
+    // .ppjs-only slide fields pass through (validator ignores unknown fields)
+    for (const [k, v] of Object.entries(slide)) {
+      if (k === "id" || k === "name" || k === "background" || k === "elements") continue;
+      deckSlide[k] = v;
+    }
+
+    slide.elements.forEach((el, ei) => {
+      const where = `slides[${si}].elements[${ei}]`;
+      const deckId = uniqueId(el.id);
+      const base: SlideKitElement = {
+        id: deckId,
+        type: el.type,
+        x: isFiniteNumber(el.x) ? el.x : 0,
+        y: isFiniteNumber(el.y) ? el.y : 0,
+        width: isFiniteNumber(el.w) ? el.w : 100,
+        height: isFiniteNumber(el.h) ? el.h : 100,
+        rotation: isFiniteNumber(el.rotation) ? el.rotation : 0,
+        opacity: isFiniteNumber(el.opacity) ? el.opacity : 1,
+        locked: false,
+      };
+      if (deckId !== el.id) base.ppjsId = el.id;
+      if (isFiniteNumber(el.radius) && el.radius !== 0) base.ppjsRadius = el.radius;
+
+      if (el.type === "text") {
+        base.content = htmlToTiptap(el.html, warnings, `${where}.html`);
+        base.fontFamily = sanitizeFontFamily(el.fontFamily, "Arial", warnings, `${where}.fontFamily`);
+        if (isFiniteNumber(el.fontSize)) {
+          const pt = Math.min(256, Math.max(1, round2(el.fontSize * PX_TO_PT)));
+          if (round2(el.fontSize * PX_TO_PT) > 256) warnings.push(`${where}.fontSize clamped to 256pt`);
+          base.fontSize = pt;
+        } else {
+          base.fontSize = 28;
+        }
+        base.color = sanitizeColor(el.color, "#202a3a", warnings, `${where}.color`);
+        if (el.color !== base.color) base.ppjsColor = el.color;
+        const align = el.align === "center" || el.align === "right" ? el.align : "left";
+        base.align = align;
+        base.valign = el.valign ?? "top";
+        if (isFiniteNumber(el.lineHeight)) {
+          const lh = Math.min(3, Math.max(0.8, el.lineHeight));
+          if (lh !== el.lineHeight) warnings.push(`${where}.lineHeight clamped to ${lh}`);
+          base.lineHeight = lh;
+        } else {
+          base.lineHeight = 1.2;
+        }
+        // paragraph-level textAlign must live in the Tiptap paragraph attrs
+        if (align !== "left") {
+          const paragraphs = (base.content as TiptapNode).content ?? [];
+          for (const p of paragraphs) {
+            if (p.type === "paragraph") p.attrs = { ...(p.attrs ?? {}), textAlign: align };
+          }
+        }
+      } else if (el.type === "image") {
+        const src = typeof el.src === "string" ? el.src : "";
+        const assetMatch = /^asset:(.+)$/.exec(src);
+        if (assetMatch && doc.assets && typeof doc.assets[assetMatch[1]] === "string") {
+          const data = doc.assets[assetMatch[1]];
+          const dims = imageDataSize(data);
+          if (dims) {
+            const aid = assetIdOf(assetMatch[1]);
+            assets[aid] = { data, width: dims.width, height: dims.height, name: assetMatch[1] };
+            base.assetId = aid;
+            base.fit = el.fit === "contain" ? "contain" : "cover";
+            if (el.fit === "fill") warnings.push(`${where}.fit "fill" approximated as "cover"`);
+          } else {
+            warnings.push(`${where}.src: asset is not an embedded PNG/JPEG; element skipped`);
+            return;
+          }
+        } else {
+          warnings.push(`${where}.src: ${JSON.stringify(src.slice(0, 64))} is not an asset: reference; element skipped`);
+          return;
+        }
+      } else if (el.type === "shape") {
+        const shape = el.shape === "ellipse" ? "ellipse" : el.shape === "line" ? "line" : "rect";
+        base.shape = shape === "rect" && isFiniteNumber(el.radius) && el.radius > 0 ? "roundRect" : shape;
+        if (shape === "rect" && base.shape === "roundRect") {
+          warnings.push(`${where}: rect radius ${el.radius} approximated as roundRect (corner radius is not parameterized in SlideKit)`);
+        }
+        base.fill = el.fill === "transparent" ? "transparent" : sanitizeColor(el.fill, "#5969d9", warnings, `${where}.fill`);
+        if (el.fill !== base.fill) base.ppjsFill = el.fill;
+        base.stroke = sanitizeColor(el.stroke, "#000000", warnings, `${where}.stroke`);
+        if (el.stroke !== base.stroke) base.ppjsStroke = el.stroke;
+        const sw = isFiniteNumber(el.strokeWidth) ? el.strokeWidth : 0;
+        if (sw > 30) warnings.push(`${where}.strokeWidth ${sw} clamped to 30`);
+        base.strokeWidth = Math.min(30, Math.max(0, sw));
+      }
+
+      // unknown .ppjs element fields pass through
+      const knownElKeys = new Set(Object.keys(base));
+      const ppjsExtras: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(el)) {
+        if (!["id", "type", "x", "y", "w", "h", "rotation", "opacity", "radius", "html", "fontSize", "fontFamily", "fontWeight", "color", "align", "valign", "lineHeight", "src", "fit", "shape", "fill", "stroke", "strokeWidth", "link"].includes(k)) {
+          ppjsExtras[k] = v;
+        }
+      }
+      // fontWeight / link have no SlideKit counterpart — carry in sidecar
+      if (el.type === "text" && isFiniteNumber((el as { fontWeight?: unknown }).fontWeight)) {
+        ppjsExtras.fontWeight = (el as { fontWeight: number }).fontWeight;
+      }
+      if ("link" in el && el.link !== undefined) ppjsExtras.link = el.link;
+      if (Object.keys(ppjsExtras).length > 0) base.ppjsExtras = ppjsExtras;
+      void knownElKeys;
+
+      deckSlide.elements.push(base);
+    });
+
+    deck.slides.push(deckSlide);
+  });
+
+  return { value: deck, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// fromSlideKit
+// ---------------------------------------------------------------------------
+
+export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
+  const warnings: string[] = [];
+  const sidecar: PpjsSidecar = deck.ppjs ?? {
+    format: "spower/slides",
+    version: 1,
+    docId: mintDocId(),
+    ratio: deck.width / deck.height === 4 / 3 ? "4:3" : "16:9",
+    theme: undefined,
+    meta: undefined,
+    fonts: undefined,
+    motionTokens: undefined,
+    extras: {},
+  };
+
+  const doc: PpjsDoc = {
+    format: "spower/slides",
+    version: 1,
+    docId: sidecar.docId,
+    title: typeof deck.title === "string" ? deck.title : "未命名演示文稿",
+    ratio: (sidecar.ratio === "16:9" || sidecar.ratio === "4:3" || sidecar.ratio === "custom" ? sidecar.ratio : "16:9") as PpjsDoc["ratio"],
+    size: { width: deck.width, height: deck.height },
+    slides: [],
+  };
+  if (sidecar.theme !== undefined) doc.theme = sidecar.theme as PpjsDoc["theme"];
+  if (sidecar.meta !== undefined) doc.meta = sidecar.meta as PpjsDoc["meta"];
+  if (sidecar.fonts !== undefined) doc.fonts = sidecar.fonts as PpjsDoc["fonts"];
+  if (sidecar.motionTokens !== undefined) doc.motionTokens = sidecar.motionTokens as PpjsDoc["motionTokens"];
+  for (const [k, v] of Object.entries(sidecar.extras ?? {})) doc[k] = v;
+  if (doc.theme === undefined) {
+    doc.theme = { background: "#101418", color: "#F2F0EA", accent: "#FF9E8A", fontFamily: "DengXian, SimSun, sans-serif" };
+  }
+  if (doc.meta === undefined) doc.meta = {};
+  if (doc.fonts === undefined) doc.fonts = [];
+  if (doc.motionTokens === undefined) doc.motionTokens = { fast: 300, normal: 600, slow: 1200 };
+
+  // assets back-map: ppjsAsset-<key> → key
+  const ppjsAssets: Record<string, string> = {};
+  for (const [aid, asset] of Object.entries(deck.assets ?? {})) {
+    const key = aid.startsWith("ppjsAsset-") ? aid.slice("ppjsAsset-".length) : aid;
+    ppjsAssets[key] = asset.data;
+  }
+  if (Object.keys(ppjsAssets).length > 0) doc.assets = ppjsAssets;
+  else doc.assets = {};
+
+  deck.slides.forEach((slide, si) => {
+    const ppjsSlide: Slide = {
+      id: typeof slide.ppjsId === "string" ? slide.ppjsId : slide.id,
+      name: slide.name,
+      background: typeof slide.ppjsBackground === "string" ? slide.ppjsBackground : slide.background,
+      elements: [],
+      steps: [],
+    };
+    for (const [k, v] of Object.entries(slide)) {
+      if (["id", "name", "background", "elements", "ppjsId", "ppjsBackground"].includes(k)) continue;
+      if (k === "steps" && Array.isArray(v)) {
+        ppjsSlide.steps = v as Slide["steps"];
+        continue;
+      }
+      if (k === "ppjsExtras") continue;
+      ppjsSlide[k] = v;
+    }
+
+    slide.elements.forEach((el, ei) => {
+      const where = `slides[${si}].elements[${ei}]`;
+      const extras = (el.ppjsExtras ?? {}) as Record<string, unknown>;
+      const pe: Record<string, unknown> = {
+        id: typeof el.ppjsId === "string" ? el.ppjsId : el.id,
+        type: el.type,
+        x: el.x,
+        y: el.y,
+        w: el.width,
+        h: el.height,
+        rotation: el.rotation ?? 0,
+        opacity: el.opacity ?? 1,
+      };
+      if (typeof el.ppjsRadius === "number") pe.radius = el.ppjsRadius;
+      else if (isFiniteNumber(el.radius)) pe.radius = el.radius;
+
+      if (el.type === "text") {
+        pe.html = tiptapToHtml(el.content as TiptapNode, warnings, `${where}.content`);
+        pe.fontFamily = typeof el.fontFamily === "string" ? el.fontFamily : undefined;
+        pe.fontSize = isFiniteNumber(el.fontSize) ? round2(el.fontSize * PT_TO_PX) : undefined;
+        pe.color = typeof el.ppjsColor === "string" ? el.ppjsColor : el.color;
+        // align: prefer paragraph attrs, else element-level
+        const p0 = (el.content as TiptapNode | undefined)?.content?.[0];
+        const align = (p0?.attrs?.textAlign as string | undefined) ?? el.align;
+        pe.align = align === "center" || align === "right" || align === "left" ? align : "left";
+        pe.valign = typeof el.valign === "string" ? el.valign : "top";
+        pe.lineHeight = isFiniteNumber(el.lineHeight) ? el.lineHeight : 1.2;
+        if (isFiniteNumber(extras.fontWeight)) pe.fontWeight = extras.fontWeight;
+        if (extras.link !== undefined) pe.link = extras.link;
+      } else if (el.type === "image") {
+        const aid = typeof el.assetId === "string" ? el.assetId : "";
+        const key = aid.startsWith("ppjsAsset-") ? aid.slice("ppjsAsset-".length) : aid;
+        pe.src = `asset:${key}`;
+        pe.fit = el.fit === "contain" ? "contain" : "cover";
+      } else if (el.type === "shape") {
+        pe.shape = el.shape === "ellipse" ? "ellipse" : el.shape === "line" ? "line" : "rect";
+        pe.fill = typeof el.ppjsFill === "string" ? el.ppjsFill : el.fill;
+        pe.stroke = typeof el.ppjsStroke === "string" ? el.ppjsStroke : el.stroke;
+        pe.strokeWidth = isFiniteNumber(el.strokeWidth) ? el.strokeWidth : 0;
+      }
+
+      for (const [k, v] of Object.entries(extras)) {
+        if (k === "fontWeight" || k === "link") continue;
+        pe[k] = v;
+      }
+
+      ppjsSlide.elements.push(pe as unknown as PpjsElement);
+    });
+
+    doc.slides.push(ppjsSlide);
+  });
+
+  return { value: doc, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Linear rescale (Step 5): scale geometry against the canvas height ratio
+// ---------------------------------------------------------------------------
+
+export function rescalePpjs(doc: PpjsDoc, targetSize: { width: number; height: number }): PpjsDoc {
+  const current = resolveSize(doc);
+  const factor = current.height > 0 ? targetSize.height / current.height : 1;
+  const scaleNum = (v: unknown, keepInt = true): number => {
+    const n = round2((v as number) * factor);
+    return keepInt ? Math.round(n) : n;
+  };
+
+  const scaleElement = (el: PpjsElement): PpjsElement => {
+    const out: Record<string, unknown> = { ...el };
+    out.x = scaleNum(el.x);
+    out.y = scaleNum(el.y);
+    out.w = Math.max(1, scaleNum(el.w));
+    out.h = Math.max(1, scaleNum(el.h));
+    if (isFiniteNumber((el as { radius?: unknown }).radius)) out.radius = scaleNum((el as { radius: number }).radius);
+    if (el.type === "text") {
+      const t = el as PpjsElement & { fontSize?: number };
+      if (isFiniteNumber(t.fontSize)) out.fontSize = round2(t.fontSize * factor);
+    }
+    if (el.type === "shape") {
+      const s = el as PpjsElement & { strokeWidth?: number };
+      if (isFiniteNumber(s.strokeWidth) && s.strokeWidth > 0) out.strokeWidth = Math.max(1, scaleNum(s.strokeWidth));
+    }
+    return out as PpjsElement;
+  };
+
+  const scaleAction = (a: PpjsAction): PpjsAction => {
+    const out: Record<string, unknown> = { ...a };
+    if (isFiniteNumber((a as { dx?: unknown }).dx)) out.dx = round2((a as { dx: number }).dx * factor);
+    if (isFiniteNumber((a as { dy?: unknown }).dy)) out.dy = round2((a as { dy: number }).dy * factor);
+    if ((a.type === "parallel" || a.type === "sequence") && Array.isArray(a.actions)) {
+      out.actions = a.actions.map(scaleAction);
+    }
+    return out as PpjsAction;
+  };
+
+  return {
+    ...doc,
+    size: { ...targetSize },
+    slides: doc.slides.map((s) => ({
+      ...s,
+      elements: s.elements.map(scaleElement),
+      steps: (s.steps ?? []).map((st) => ({
+        ...st,
+        actions: st.actions.map(scaleAction),
+      })),
+    })),
+  };
+}
+
+/** Derive the 4K-baseline size for a ratio (Step 5 / new-document flow). */
+export function sizeForRatio(ratio: "16:9" | "4:3", height1080 = false): { width: number; height: number } {
+  const base = RATIO_SIZES[ratio];
+  return height1080 ? { width: base.width / 2, height: base.height / 2 } : { ...base };
+}
