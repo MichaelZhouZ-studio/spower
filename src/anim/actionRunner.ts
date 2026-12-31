@@ -186,7 +186,7 @@ export async function runAction(ctx: RunContext, action: PpjsAction): Promise<vo
 
     case "fade": {
       for (const id of targets) applyFrame(ctx, id, { hidden: false, opacity: 0 });
-      await runTween(ctx, targets, durationMs, action.easing, (_t, st) => ({ opacity: st.opacity }));
+      await runTween(ctx, targets, durationMs, action.easing, (t, st) => ({ opacity: st.opacity * t }));
       return;
     }
     case "zoomIn": {

@@ -71,6 +71,7 @@ export class PresentationEngine {
   private groupsCompleted = 0;
   private presenting = false;
   private previewing = false;
+  private paused = false;
 
   private currentRun: RunContext | null = null;
   /** Model state of every element touched this session (first-touch snapshot). */
@@ -131,6 +132,7 @@ export class PresentationEngine {
     this.restoreAll();
     this.originalStates.clear();
     this.presenting = false;
+    this.paused = false;
     this.slideIndex = -1;
     this.groups = [];
     this.groupsCompleted = 0;
@@ -176,6 +178,7 @@ export class PresentationEngine {
     const slide = this.slides[this.slideIndex];
     if (!slide) return;
     this.cancelActiveWork();
+    this.paused = false;
     this.restoreSlide(slide);
     this.applyInitialHidden(slide);
     this.groupsCompleted = 0;
@@ -185,11 +188,50 @@ export class PresentationEngine {
     this.notify();
   }
 
+  /**
+   * pause: cancel the active run WITHOUT applying end states and WITHOUT
+   * restoring — the last painted frame stays on screen (frozen).
+   * resume: fast-forward the interrupted group to its end state (instant).
+   * Mid-tween resume is a registered v0.4.0 boundary (needs tween offsets).
+   */
+  pause(): void {
+    if (this.currentRun) {
+      this.currentRun.cancel();
+      this.currentRun = null;
+    }
+    this.paused = true;
+    this.notify();
+  }
+
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    // Finish the interrupted group instantly, then continue after it.
+    if (this.presenting && this.groupsCompleted < this.groups.length) {
+      const ctx = this.createRunContext();
+      for (const step of this.groups[this.groupsCompleted].steps) {
+        for (const action of step.actions) applyActionInstant(ctx, action);
+      }
+      this.groupsCompleted += 1;
+      // auto-advance chained auto triggers after the fast-forwarded group
+      const nextGroup = this.groups[this.groupsCompleted];
+      if (nextGroup && nextGroup.trigger !== "onClick") {
+        void this.playGroup(nextGroup, this.groupsCompleted);
+      }
+    }
+    this.notify();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
   /** rewind: cancel runs and go back to the slide's initial state. */
   rewind(): void {
     const slide = this.slides[this.slideIndex];
     if (!slide) return;
     this.cancelActiveWork();
+    this.paused = false;
     this.restoreSlide(slide);
     this.applyInitialHidden(slide);
     this.groupsCompleted = 0;
@@ -207,6 +249,10 @@ export class PresentationEngine {
       return;
     }
     if (!this.presenting) return;
+    if (this.paused) {
+      this.resume();
+      return;
+    }
 
     if (this.currentRun && !this.currentRun.settled) {
       this.currentRun.skip();

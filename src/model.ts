@@ -464,16 +464,20 @@ export function newAction(partial: PpjsAction): PpjsAction {
 // ---------------------------------------------------------------------------
 
 /** Remove every action targeting `elementId` (recursively through groups). */
-function pruneActions(actions: PpjsAction[], elementId: string): PpjsAction[] {
+function pruneActions(actions: PpjsAction[], elementId: string, changed: { v: boolean }): PpjsAction[] {
   const out: PpjsAction[] = [];
   for (const a of actions) {
     if (a.type === "parallel" || a.type === "sequence") {
-      const children = pruneActions(a.actions, elementId);
-      if (children.length === 0) continue; // empty group dies with its targets
+      const children = pruneActions(a.actions, elementId, changed);
+      if (children.length === 0) {
+        changed.v = true; // empty group dies with its targets
+        continue;
+      }
       out.push({ ...a, actions: children });
       continue;
     }
     if (Array.isArray(a.targetShapeIds) && a.targetShapeIds.includes(elementId)) {
+      changed.v = true;
       if (a.targetShapeIds.length > 1) {
         out.push({ ...a, targetShapeIds: a.targetShapeIds.filter((t) => t !== elementId) });
       }
@@ -491,15 +495,14 @@ function pruneActions(actions: PpjsAction[], elementId: string): PpjsAction[] {
  */
 export function cascadeRemoveElementAnimations(slide: Slide, elementId: string): boolean {
   if (!slide.steps || slide.steps.length === 0) return false;
-  let changed = false;
+  const changed = { v: false };
   const next: Step[] = [];
   for (const st of slide.steps) {
-    const actions = pruneActions(st.actions ?? [], elementId);
-    if (actions.length !== (st.actions ?? []).length) changed = true;
+    const actions = pruneActions(st.actions ?? [], elementId, changed);
     if (actions.length > 0) next.push({ ...st, actions });
-    else changed = true; // empty step dropped
+    else changed.v = true; // empty step dropped
   }
-  if (!changed) return false;
+  if (!changed.v) return false;
   next.forEach((st, i) => (st.order = i));
   slide.steps = next;
   return true;
