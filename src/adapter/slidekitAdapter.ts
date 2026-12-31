@@ -441,7 +441,9 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
         base.type = "shape";
         base.shape = "rect";
         base.fill = "transparent";
-        base.stroke = "transparent";
+        // SlideKit stroke colors must be #RRGGBB (document.js COLOR regex);
+        // strokeWidth 0 keeps it invisible.
+        base.stroke = "#000000";
         base.strokeWidth = 0;
         base.ppjsType = el.type;
         base.ppjsData = JSON.parse(JSON.stringify(el)) as Record<string, unknown>;
@@ -634,6 +636,9 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
       // PATH B restore: placeholder shape → original extended element
       const ppjsType = (el as { ppjsType?: unknown }).ppjsType;
       if (ppjsType === "table" || ppjsType === "chart" || ppjsType === "media" || ppjsType === "svg") {
+        // the placeholder claimed its deck id above; the restored element IS
+        // the same logical element — release the claim before minting.
+        usedElIds.delete(String(pe.id));
         const data = (el as { ppjsData?: unknown }).ppjsData;
         if (data !== null && typeof data === "object" && !Array.isArray(data)) {
           const restored = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
@@ -670,7 +675,14 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
 
       if (el.type === "text") {
         pe.html = tiptapToHtml(el.content as TiptapNode, warnings, `${where}.content`);
-        pe.fontFamily = typeof el.fontFamily === "string" ? el.fontFamily : undefined;
+        // only carry an explicit fontFamily when it differs from the theme
+        // font (toSlideKit falls back to the theme font, so emitting it here
+        // would invent a field the source document never had)
+        const themeFont0 =
+          sidecar.theme && typeof (sidecar.theme as { fontFamily?: unknown }).fontFamily === "string"
+            ? (sidecar.theme as { fontFamily: string }).fontFamily
+            : "Arial";
+        pe.fontFamily = typeof el.fontFamily === "string" && el.fontFamily !== themeFont0 ? el.fontFamily : undefined;
         pe.fontSize = isFiniteNumber(el.fontSize) ? round2(el.fontSize * PT_TO_PX) : undefined;
         pe.color = typeof el.ppjsColor === "string" ? el.ppjsColor : el.color;
         // align: prefer paragraph attrs, else element-level
