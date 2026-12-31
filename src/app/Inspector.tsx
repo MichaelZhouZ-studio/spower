@@ -8,18 +8,11 @@
  */
 
 import { useEffect, useState } from "react";
-import type { SlideKitDeck } from "../adapter/slidekitAdapter";
 
-type EditorLike = {
-  store: {
-    selected: string[];
-    slide: { id: string; elements: Array<Record<string, unknown>> } | undefined;
-    doc: SlideKitDeck;
-    updateElement: (id: string, patch: Record<string, unknown>, group?: string | null) => void;
-    on: (event: string, listener: (payload?: unknown) => void) => void;
-  };
-  [key: string]: unknown;
-};
+export interface InspectorSnap {
+  selected: string[];
+  slide: { id: string; elements: Array<Record<string, unknown>> } | undefined;
+}
 
 function num(v: unknown, fallback = 0): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
@@ -84,26 +77,25 @@ function Check({ label, value, onCommit }: { label: string; value: boolean; onCo
   );
 }
 
-export function Inspector({ editor, tick }: { editor: EditorLike | null; tick: number }) {
+export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; updateElement?: (id: string, patch: Record<string, unknown>) => void; tick: number }) {
   const [, force] = useState(0);
   useEffect(() => force(Math.random()), [tick]);
 
-  if (!editor) return null;
-  const { store } = editor;
-  if (store.selected.length !== 1) {
+  if (!updateElement) return null;
+  if (snap.selected.length !== 1) {
     return (
       <div style={{ padding: "6px 10px", fontSize: 12, color: "#888" }}>
         属性面板：选中 1 个元素后可编辑几何 / 外观 / 扩展字段（多选对齐分布请用画布工具栏）
       </div>
     );
   }
-  const el = store.slide?.elements.find((e) => String(e.id) === store.selected[0]);
+  const el = snap.slide?.elements.find((e) => String(e.id) === snap.selected[0]);
   if (!el) return <div style={{ padding: 6, fontSize: 12, color: "#888" }}>选中元素不在当前页</div>;
 
-  const patch = (p: Record<string, unknown>) => store.updateElement(String(el.id), p);
+  const patch = (p: Record<string, unknown>) => updateElement(String(el.id), p);
   const patchData = (p: Record<string, unknown>) => {
     const data = { ...(el.ppjsData as Record<string, unknown>) };
-    store.updateElement(String(el.id), { ppjsData: { ...data, ...p } });
+    updateElement(String(el.id), { ppjsData: { ...data, ...p } });
   };
   const ppjsType = el.ppjsType as string | undefined;
   const data = (el.ppjsData ?? {}) as Record<string, unknown>;

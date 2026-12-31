@@ -9,25 +9,26 @@ import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../ada
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
 import { Inspector } from "./Inspector";
 
-type StoreLike = {
-  selected: string[];
-  slide: { id: string; elements: Array<Record<string, unknown>> } | undefined;
-  doc: SlideKitDeck;
-  updateElement: (id: string, patch: Record<string, unknown>, group?: string | null) => void;
-  on: (event: string, listener: (payload?: unknown) => void) => () => void;
-};
-
 type EditorHandle = {
+  element: HTMLElement;
   getDocument: () => SlideKitDeck;
   setDocument: (doc: SlideKitDeck) => void;
   on: (event: string, handler: (payload?: unknown) => void) => () => void;
-  store: StoreLike;
+  updateElement: (id: string, patch: Record<string, unknown>) => void;
   present: () => void;
+  exitPresent: () => void;
   undo: () => void;
   redo: () => void;
   destroy: () => void;
   [key: string]: unknown;
 };
+
+/** Inspector snapshot: selection + current slide + deck, rebuilt on every tick. */
+export interface EditorSnap {
+  selected: string[];
+  slide: { id: string; elements: Array<Record<string, unknown>> } | undefined;
+  doc: SlideKitDeck | null;
+}
 
 /** Minimal editable core for acceptance ③: create/edit/add-shape/save/reopen. */
 function ppjsToDeckForLoad(doc: PpjsDoc): SlideKitDeck {
@@ -61,6 +62,7 @@ export function App() {
   const [ratio, setRatio] = useState<Ratio>("16:9");
   const [customWH, setCustomWH] = useState("2880x2160");
   const [uiTick, setUiTick] = useState(0);
+  const snapRef = useRef<EditorSnap>({ selected: [], slide: undefined, doc: null });
 
   const hooksRef = useRef<SurfaceHooks>({});
   hooksRef.current.resolveAsset = (key: string) => assetsRef.current[key];
@@ -69,12 +71,13 @@ export function App() {
   const commitExtended = useCallback((ppjsId: string, mutate: (data: Record<string, unknown>) => void) => {
     const editor = editorRef.current;
     if (!editor) return;
-    for (const slide of editor.store.doc.slides) {
+    const deck = editor.getDocument();
+    for (const slide of deck.slides) {
       const deckEl = (slide.elements as Array<Record<string, unknown>>).find((e) => String(e.id) === ppjsId);
       if (deckEl && deckEl.ppjsType) {
         const data = JSON.parse(JSON.stringify(deckEl.ppjsData ?? {})) as Record<string, unknown>;
         mutate(data);
-        editor.store.updateElement(String(deckEl.id), { ppjsData: data });
+        editor.updateElement(String(deckEl.id), { ppjsData: data });
         return;
       }
     }
@@ -127,8 +130,22 @@ export function App() {
     editorRef.current = editor;
     lastDeckRef.current = deck;
 
-    // repaint extended surfaces + refresh inspector on any editor mutation
+    // repaint extended surfaces + refresh inspector on any editor mutation.
+    // Facade events only (SlideKit 0.2.0 exposes change/selectionChange/
+    // slideChange/error through createEditor's `on`; no internal store).
     let raf = 0;
+    let selIds: string[] = [];
+    let slideId: string = deck.slides[0]?.id ?? "";
+    const refresh = () => {
+      const cur = editor.getDocument();
+      lastDeckRef.current = cur;
+      snapRef.current = {
+        selected: selIds,
+        slide: cur.slides.find((s) => s.id === slideId) as EditorSnap["slide"],
+        doc: cur,
+      };
+      setUiTick((t) => t + 1);
+    };
     const schedule = () => {
       if (raf) return;
       raf = requestAnimationFrame(() => {
@@ -136,14 +153,19 @@ export function App() {
         const root = containerRef.current;
         const cur = editor.getDocument();
         if (root) syncSurfaces(root, cur, hooksRef.current);
-        setUiTick((t) => t + 1);
+        refresh();
       });
     };
     const off = [
-      editor.store.on("change", schedule),
-      editor.store.on("slideChange", schedule),
-      editor.store.on("modeChange", schedule),
-      editor.store.on("selectionChange", schedule),
+      editor.on("change", schedule),
+      editor.on("slideChange", (p) => {
+        slideId = String((p as { id?: string })?.id ?? slideId);
+        schedule();
+      }),
+      editor.on("selectionChange", (p) => {
+        selIds = ((p as { ids?: string[] })?.ids ?? []).map(String);
+        schedule();
+      }),
     ];
 
     setStatus("就绪（新建空白文档）");
@@ -250,7 +272,7 @@ export function App() {
         <span style={{ color: "#666", fontSize: 13 }}>{status}</span>
       </div>
       <div ref={containerRef} style={{ flex: 1, minHeight: 420, width: "100%" }} />
-      <Inspector editor={editorRef.current} tick={uiTick} />
+      <Inspector snap={snapRef.current} updateElement={editorRef.current?.updateElement} tick={uiTick} />
     </div>
   );
 }
