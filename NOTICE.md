@@ -22,3 +22,7 @@
 ## 本地依赖说明
 
 `@local/slidekit` 通过 MIT 许可的发行 tarball 安装（`third_party/local-slidekit-0.2.0.tgz`，含 LICENSE 随包），不依赖 npm registry。升级方式：`git clone https://github.com/SamuelSupe/slidekit && cd slidekit && npm ci && npm pack`，将新 tgz 放入 third_party/ 并更新 package.json 的 file: 引用。
+
+## 本地依赖说明
+
+`@local/slidekit` 通过 MIT 许可的发行 tarball 安装（`third_party/local-slidekit-0.2.0.tgz`，含 LICENSE 随包），不依赖 npm registry。升级方式：`git clone https://github.com/SamuelSupe/slidekit && cd slidekit && npm ci && npm pack`，将新 tgz 放入 third_party/ 并更新 package.json 的 file: 引用。
