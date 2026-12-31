@@ -331,3 +331,17 @@ describe("v0.2.0 Path B adapter (extended elements over placeholders)", () => {
     expect(validateDoc(doc).filter((i) => i.severity === "error").length).toBe(0);
   });
 });
+
+describe("v0.2.0 chart source={tableId} linkage (Bento-style)", () => {
+  it("chartOptionFromTable derives categories and series from the linked table", async () => {
+    const { chartOptionFromTable } = await import("../src/app/surfaces");
+    const doc = load("table-chart.ppjs");
+    const slide2 = doc.slides[1].elements as unknown as Array<Record<string, unknown>>;
+    const table = slide2.find((e) => e.type === "table") as Record<string, unknown>;
+    const chart = slide2.find((e) => e.type === "chart") as Record<string, unknown>;
+    const merged = chartOptionFromTable(chart.option as Record<string, unknown>, table);
+    expect((merged.xAxis as { data: string[] }).data).toEqual(["Q1", "Q2", "Q3"]);
+    expect((merged.series as Array<{ name: string; data: number[] }>)[0].name).toBe("营收");
+    expect((merged.series as Array<{ data: number[] }>)[0].data).toEqual([1200, 1450, 1780]);
+  });
+});

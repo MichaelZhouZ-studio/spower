@@ -85,6 +85,34 @@ export function setTableCell(table: Record<string, unknown>, row: number, col: n
 // Chart (ECharts-shaped pure JSON → charts-lite SVG)
 // ---------------------------------------------------------------------------
 
+/**
+ * Build chart series from a source table (Bento source={tableId} linkage):
+ * first column becomes categories, remaining columns become series
+ * (non-numeric cells become 0). Existing option values are preserved.
+ */
+export function chartOptionFromTable(option: Record<string, unknown>, table: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!table) return option;
+  const rows = (table.rows as Array<{ cells?: Array<{ html?: string }> }> | undefined) ?? [];
+  const dataRows = table.header !== false ? rows.slice(1) : rows;
+  const cats = dataRows.map((r) => String(r.cells?.[0]?.html ?? "").replace(/<[^>]*>/g, ""));
+  const numCols: number[][] = [];
+  const colCount = ((table.columns as unknown[]) ?? []).length;
+  for (let c = 1; c < colCount; c++) {
+    numCols.push(dataRows.map((r) => {
+      const raw = String(r.cells?.[c]?.html ?? "").replace(/<[^>]*>/g, "").replace(/[,%\s]/g, "");
+      const v = parseFloat(raw);
+      return Number.isFinite(v) ? v : 0;
+    }));
+  }
+  const headerCells = table.header !== false ? rows[0]?.cells : undefined;
+  const series = numCols.map((data, i) => ({
+    name: String(headerCells?.[i + 1]?.html ?? "").replace(/<[^>]*>/g, "") || `series ${i + 1}`,
+    type: "bar",
+    data,
+  }));
+  return { ...option, xAxis: { ...(option.xAxis as Record<string, unknown> | undefined ?? {}), type: "category", data: cats }, yAxis: { type: "value" }, series };
+}
+
 export function renderChartSvg(option: Record<string, unknown>): string {
   const W = 800;
   const H = 500;
@@ -249,11 +277,18 @@ export function surfaceStamp(el: Record<string, unknown>): string {
 }
 
 /** Paint one surface node (used by injection AND by static export). */
-export function renderSurfaceInner(el: Record<string, unknown>, hooks: SurfaceHooks = {}): string {
+export function renderSurfaceInner(el: Record<string, unknown>, hooks: SurfaceHooks = {}, sameSlideElements?: Array<Record<string, unknown>>): string {
   const t = el.ppjsType;
   const data = (el.ppjsData ?? {}) as Record<string, unknown>;
   if (t === "table") return renderTableHtml(data);
-  if (t === "chart") return renderChartSvg((data.option ?? {}) as Record<string, unknown>);
+  if (t === "chart") {
+    let option = (data.option ?? {}) as Record<string, unknown>;
+    if (typeof data.source === "string" && data.source.length > 0 && sameSlideElements) {
+      const table = sameSlideElements.find((e) => String(e.ppjsData && (e.ppjsData as Record<string, unknown>).id) === data.source);
+      if (table) option = chartOptionFromTable(option, table.ppjsData as Record<string, unknown>);
+    }
+    return renderChartSvg(option);
+  }
   if (t === "media") return renderMediaHtml(data, hooks.resolveAsset);
   if (t === "svg") return renderSvgContent(data, hooks.resolveAsset);
   return "";
@@ -261,13 +296,13 @@ export function renderSurfaceInner(el: Record<string, unknown>, hooks: SurfaceHo
 
 const activeDrag = new WeakSet<HTMLElement>();
 
-function injectSurface(node: HTMLElement, deckEl: Record<string, unknown>, ppjsId: string, hooks: SurfaceHooks): void {
+function injectSurface(node: HTMLElement, deckEl: Record<string, unknown>, ppjsId: string, hooks: SurfaceHooks, sameSlideElements?: Array<Record<string, unknown>>): void {
   const t = deckEl.ppjsType as ExtendedType;
   node.classList.add("ppjs-surface");
   const wrap = document.createElement("div");
   wrap.className = "ppjs-surface-inner";
   wrap.style.cssText = "position:absolute;inset:0;overflow:hidden;border-radius:inherit";
-  wrap.innerHTML = renderSurfaceInner(deckEl, hooks);
+  wrap.innerHTML = renderSurfaceInner(deckEl, hooks, sameSlideElements);
   node.replaceChildren(wrap);
 
   if (t === "table") bindTableEditing(wrap, deckEl, ppjsId, hooks);
@@ -357,13 +392,14 @@ function bindTableEditing(wrap: HTMLElement, deckEl: Record<string, unknown>, pp
 export function syncSurfaces(root: HTMLElement, deck: SlideKitDeck, hooks: SurfaceHooks = {}): void {
   if (!root || !deck) return;
   for (const slide of deck.slides) {
-    for (const raw of slide.elements as Array<Record<string, unknown>>) {
+    const slideEls = slide.elements as Array<Record<string, unknown>>;
+    for (const raw of slideEls) {
       const ppjsId = extendedElementId(raw);
       if (ppjsId === null) continue;
       const stamp = surfaceStamp(raw);
       for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(String(raw.id))}"]`))) {
         if (node.dataset.surfaceStamp === stamp && node.querySelector(".ppjs-surface-inner")) continue;
-        injectSurface(node, raw, ppjsId, hooks);
+        injectSurface(node, raw, ppjsId, hooks, slideEls);
         node.dataset.surfaceStamp = stamp;
       }
     }
