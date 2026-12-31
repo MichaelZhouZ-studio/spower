@@ -1,0 +1,456 @@
+/**
+ * PresentationEngine (v0.3.0 Step 1) — layered after TLDraw-Present
+ * `src/presentation/engine.ts` (MIT, github.com/Mighty-Raindeer/TLDraw-Present).
+ *
+ * Pure TypeScript state machine: zero React, zero DOM imports. All element
+ * access goes through the narrow {@link AnimPort}; all mutations are visual
+ * overlays applied by the port, so playback NEVER enters the editor's undo
+ * history and never mutates document data.
+ *
+ * Input policy (tldraw Present semantics, PowerPoint parity):
+ * - `next()` during an active run finishes it immediately (no input queue);
+ *   the NEXT `next()` advances to the next click group.
+ * - slide entry auto-runs the first group when its first step trigger is
+ *   withPrevious/afterPrevious (no click to wait for at slide start).
+ * - backward navigation / exit cancels runs without end states, then rebuilds
+ *   from snapshots (restore + instant-apply).
+ *
+ * PPJS trigger semantics: steps are partitioned into CLICK GROUPS — each
+ * `onClick` step starts a new group; `withPrevious`/`afterPrevious` steps join
+ * the current group. Within a group: `withPrevious` shares the previous
+ * step's start time, `afterPrevious` starts exactly when the previous step
+ * ends. Step duration = max over actions of (delayMs + durationMs).
+ */
+
+import { Animator } from "./tween";
+import { RunContext, applyActionInstant, runAction } from "./actionRunner";
+import { getEffect } from "./effects";
+import type { PpjsAction } from "../model";
+import type { AnimPort, AnimSlideData } from "./port";
+
+export interface PlaybackState {
+  isPresenting: boolean;
+  currentSlideIndex: number;
+  /** Completed click groups on the current slide == index of the next group. */
+  currentGroupIndex: number;
+  totalGroups: number;
+  isAnimating: boolean;
+  isSlideComplete: boolean;
+  isPreviewing: boolean;
+}
+
+interface ClickGroup {
+  /** Trigger of the anchor step (first step of the group). */
+  trigger: string;
+  steps: AnimSlideData["steps"];
+}
+
+export interface EngineCallbacks {
+  /** next() finished the last group of a non-final slide → host advances the slide. */
+  onSlideEnd?: () => void;
+  /** next() finished the last group of the final slide → host ends the presentation. */
+  onDeckEnd?: () => void;
+  /** previous() before the first group → host goes back one slide (fully played). */
+  onSlideStart?: () => void;
+}
+
+const IDLE_STATE: PlaybackState = {
+  isPresenting: false,
+  currentSlideIndex: -1,
+  currentGroupIndex: 0,
+  totalGroups: 0,
+  isAnimating: false,
+  isSlideComplete: false,
+  isPreviewing: false,
+};
+
+export class PresentationEngine {
+  private slides: AnimSlideData[] = [];
+  private slideIndex = -1;
+  private groups: ClickGroup[] = [];
+  private groupsCompleted = 0;
+  private presenting = false;
+  private previewing = false;
+
+  private currentRun: RunContext | null = null;
+  /** Model state of every element touched this session (first-touch snapshot). */
+  private originalStates = new Map<string, { slideIndex: number; state: { x: number; y: number; w: number; h: number; rotation: number; opacity: number } }>();
+
+  private listeners = new Set<(state: PlaybackState) => void>();
+
+  constructor(
+    private port: AnimPort,
+    private animator: Animator = new Animator(),
+    private cb: EngineCallbacks = {},
+  ) {}
+
+  loadDeck(slides: AnimSlideData[]): void {
+    this.slides = slides;
+  }
+
+  get isPresenting(): boolean {
+    return this.presenting;
+  }
+
+  getPlaybackState(): PlaybackState {
+    if (!this.presenting && !this.previewing) return { ...IDLE_STATE };
+    return {
+      isPresenting: this.presenting,
+      currentSlideIndex: this.slideIndex,
+      currentGroupIndex: this.groupsCompleted,
+      totalGroups: this.groups.length,
+      isAnimating: this.currentRun !== null,
+      isSlideComplete:
+        this.groupsCompleted >= this.groups.length && this.currentRun === null,
+      isPreviewing: this.previewing,
+    };
+  }
+
+  subscribe(listener: (state: PlaybackState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    const state = this.getPlaybackState();
+    for (const listener of this.listeners) listener(state);
+  }
+
+  async startPresentation(slideIndex = 0): Promise<void> {
+    if (this.slides.length === 0) return;
+    if (this.presenting) return;
+    this.presenting = true;
+    this.originalStates.clear();
+    await this.enterSlide(Math.max(0, Math.min(slideIndex, this.slides.length - 1)));
+  }
+
+  /** Cancel all work, restore every touched element, leave presentation mode. */
+  endPresentation(): void {
+    if (!this.presenting) return;
+    this.cancelActiveWork();
+    this.restoreAll();
+    this.originalStates.clear();
+    this.presenting = false;
+    this.slideIndex = -1;
+    this.groups = [];
+    this.groupsCompleted = 0;
+    this.notify();
+  }
+
+  async enterSlide(index: number, opts: { playAll?: boolean } = {}): Promise<void> {
+    const slide = this.slides[index];
+    if (!slide) return;
+
+    this.cancelActiveWork();
+    // Leaving the previous slide: put its elements back to their authored look.
+    if (this.slideIndex >= 0 && this.slideIndex !== index) {
+      this.restoreSlide(this.slides[this.slideIndex]);
+    }
+
+    this.slideIndex = index;
+    this.groups = buildClickGroups(slide.steps);
+    this.groupsCompleted = 0;
+
+    this.snapshotTargets(slide, index);
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+
+    if (opts.playAll) {
+      // Entering from the left (backward navigation): land fully played.
+      const ctx = this.createRunContext();
+      for (const group of this.groups) {
+        for (const step of group.steps) {
+          for (const action of step.actions) applyActionInstant(ctx, action);
+        }
+      }
+      this.groupsCompleted = this.groups.length;
+    } else if (this.groups.length > 0 && this.groups[0].trigger !== "onClick") {
+      // Slide-entry auto-run: withPrevious/afterPrevious anchor needs no click.
+      void this.playGroup(this.groups[0], 0);
+    }
+    this.notify();
+  }
+
+  /** Restore the current slide to its initial state and re-arm auto groups (replay). */
+  async resetSlide(): Promise<void> {
+    const slide = this.slides[this.slideIndex];
+    if (!slide) return;
+    this.cancelActiveWork();
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+    this.groupsCompleted = 0;
+    if (this.groups.length > 0 && this.groups[0].trigger !== "onClick") {
+      void this.playGroup(this.groups[0], 0);
+    }
+    this.notify();
+  }
+
+  /** rewind: cancel runs and go back to the slide's initial state. */
+  rewind(): void {
+    const slide = this.slides[this.slideIndex];
+    if (!slide) return;
+    this.cancelActiveWork();
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+    this.groupsCompleted = 0;
+    this.notify();
+  }
+
+  /**
+   * Advance: skip the active run if one is running; otherwise play the next
+   * click group; at slide end hand navigation to the host.
+   */
+  async next(): Promise<void> {
+    if (this.previewing) {
+      this.cancelActiveWork();
+      this.finishPreview();
+      return;
+    }
+    if (!this.presenting) return;
+
+    if (this.currentRun && !this.currentRun.settled) {
+      this.currentRun.skip();
+      return;
+    }
+
+    if (this.groupsCompleted < this.groups.length) {
+      await this.playGroup(this.groups[this.groupsCompleted], this.groupsCompleted);
+      return;
+    }
+
+    if (this.slideIndex < this.slides.length - 1) this.cb.onSlideEnd?.();
+    else this.cb.onDeckEnd?.();
+  }
+
+  /** Go back one click group (rebuilt instantly), or to the previous slide. */
+  previous(): void {
+    if (this.previewing) {
+      this.cancelActiveWork();
+      this.finishPreview();
+      return;
+    }
+    if (!this.presenting) return;
+    this.cancelActiveWork();
+
+    if (this.groupsCompleted > 0) {
+      this.goToGroup(this.groupsCompleted - 1);
+      this.notify();
+      return;
+    }
+    if (this.slideIndex > 0) this.cb.onSlideStart?.();
+  }
+
+  /** Rebuild the slide's visual state as it is after `count` completed groups. */
+  goToGroup(count: number): void {
+    const slide = this.slides[this.slideIndex];
+    if (!slide) return;
+    this.cancelActiveWork();
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+    const ctx = this.createRunContext();
+    for (let i = 0; i < count && i < this.groups.length; i++) {
+      for (const step of this.groups[i].steps) {
+        for (const action of step.actions) applyActionInstant(ctx, action);
+      }
+    }
+    this.groupsCompleted = Math.min(count, this.groups.length);
+  }
+
+  /**
+   * Single-step preview ("播放自"): restore the slide, run one click group with
+   * real timing, then fully restore. Never advances playback state and never
+   * touches undo. Safe outside presentation mode (port bound to the canvas).
+   */
+  async previewStep(groupIndex: number): Promise<void> {
+    const slide = this.slides[this.slideIndex >= 0 ? this.slideIndex : 0];
+    if (!slide || groupIndex < 0 || groupIndex >= this.groups.length) return;
+    this.cancelActiveWork();
+    this.previewing = true;
+    this.notify();
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+    try {
+      const ctx = this.createRunContext();
+      this.currentRun = ctx;
+      try {
+        await this.runGroupSteps(ctx, this.groups[groupIndex]);
+      } finally {
+        if (this.currentRun === ctx) this.currentRun = null;
+      }
+    } finally {
+      this.finishPreview();
+    }
+  }
+
+  /** Cancel an in-flight preview and restore visuals (e.g. document changed). */
+  cancelPreview(): void {
+    if (!this.previewing) return;
+    this.cancelActiveWork();
+    this.finishPreview();
+  }
+
+  // ------------------------------------------------------------------ private
+
+  private finishPreview(): void {
+    const slide = this.slides[Math.max(0, this.slideIndex)];
+    if (slide) {
+      this.restoreSlide(slide);
+      // In edit mode the authored look is "everything visible": undo the
+      // initial-hidden overlay too when not presenting.
+      if (!this.presenting) {
+        const ids = [...collectSlideTargets(slide)].filter((id) => this.port.elementExists(id));
+        if (ids.length) this.port.restoreVisual(ids);
+      }
+    }
+    this.previewing = false;
+    this.notify();
+  }
+
+  private createRunContext(): RunContext {
+    return new RunContext(this.port, this.animator, this.slides[this.slideIndex]);
+  }
+
+  private cancelActiveWork(): void {
+    if (this.currentRun) {
+      this.currentRun.cancel();
+      this.currentRun = null;
+    }
+  }
+
+  private snapshotTargets(slide: AnimSlideData, index: number): void {
+    for (const id of collectSlideTargets(slide)) {
+      if (this.originalStates.has(id)) continue;
+      const state = this.port.getElementState(id);
+      if (state) this.originalStates.set(id, { slideIndex: index, state });
+    }
+  }
+
+  private restoreSlide(slide: AnimSlideData): void {
+    const ids = [...collectSlideTargets(slide)].filter((id) => this.port.elementExists(id));
+    if (ids.length) this.port.restoreVisual(ids);
+  }
+
+  private restoreAll(): void {
+    const ids = [...this.originalStates.keys()].filter((id) => this.port.elementExists(id));
+    if (ids.length) this.port.restoreVisual(ids);
+  }
+
+  /** Elements whose first referencing action is an entrance effect start hidden. */
+  private applyInitialHidden(slide: AnimSlideData): void {
+    const hidden: string[] = [];
+    const seen = new Set<string>();
+    const visit = (action: PpjsAction): void => {
+      const ids = (action.targetShapeIds ?? []) as string[];
+      if (Array.isArray(ids)) {
+        for (const id of ids) {
+          if (!slide.elements.has(id) || seen.has(id)) continue;
+          seen.add(id);
+          const spec = getEffect(action.effect);
+          if (spec?.presetClass === "entr") hidden.push(id);
+        }
+      }
+      if (action.type === "parallel" || action.type === "sequence") {
+        for (const child of action.actions) visit(child);
+      }
+    };
+    for (const step of slide.steps) for (const action of step.actions) visit(action);
+    const paint = hidden
+      .filter((id) => this.port.elementExists(id))
+      .map((id) => ({ id, frame: { dx: 0, dy: 0, scale: 1, rotateDelta: 0, opacity: 0, hidden: true, clip: null } }));
+    if (paint.length) this.port.applyFrames(paint);
+  }
+
+  private async playGroup(group: ClickGroup, index: number): Promise<void> {
+    const ctx = this.createRunContext();
+    this.currentRun = ctx;
+    try {
+      await this.runGroupSteps(ctx, group);
+    } finally {
+      if (this.currentRun === ctx) this.currentRun = null;
+    }
+    if (!ctx.cancelled) {
+      this.groupsCompleted = Math.max(this.groupsCompleted, index + 1);
+      this.notify();
+    }
+    this.notify();
+  }
+
+  /** Run all steps of one click group with withPrevious/afterPrevious timing. */
+  private async runGroupSteps(ctx: RunContext, group: ClickGroup): Promise<void> {
+    const runs: Array<Promise<void>> = [];
+    let prevStart = 0;
+    let prevEnd = 0;
+    for (const step of group.steps) {
+      const start = step.trigger.type === "withPrevious" ? prevStart : prevEnd;
+      const dur = stepDurationMs(step);
+      prevStart = start;
+      prevEnd = start + dur;
+      runs.push(
+        (async () => {
+          if (start > 0) {
+            await ctx.wait(ctx.animator.delay(start));
+            if (ctx.cancelled) return;
+          }
+          if (ctx.skipped) {
+            for (const action of step.actions) applyActionInstant(ctx, action);
+            return;
+          }
+          await Promise.all(step.actions.map((action) => runAction(ctx, action)));
+        })(),
+      );
+    }
+    await Promise.all(runs);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Partition steps into click groups (see module doc). */
+export function buildClickGroups(steps: AnimSlideData["steps"]): ClickGroup[] {
+  const sorted = [...(steps ?? [])].sort((a, b) => a.order - b.order);
+  const groups: ClickGroup[] = [];
+  for (const step of sorted) {
+    const trigger = step.trigger?.type ?? "onClick";
+    if (groups.length === 0 || trigger === "onClick") {
+      groups.push({ trigger, steps: [step] });
+    } else {
+      groups[groups.length - 1].steps.push(step);
+      // The group's anchor trigger stays the first step's trigger.
+    }
+  }
+  return groups;
+}
+
+/** Effective duration of a step: max over actions of (delayMs + durationMs). */
+export function stepDurationMs(step: AnimSlideData["steps"][number]): number {
+  return Math.max(0, ...step.actions.map(actionDurationMs), 0);
+}
+
+export function actionDurationMs(action: PpjsAction): number {
+  const delay = typeof action.delayMs === "number" && action.delayMs > 0 ? action.delayMs : 0;
+  if (action.type === "wait") return delay + (typeof action.durationMs === "number" ? action.durationMs : 0);
+  if (action.type === "parallel") return delay + Math.max(0, ...action.actions.map(actionDurationMs), 0);
+  if (action.type === "sequence") return delay + action.actions.reduce((s, a) => s + actionDurationMs(a), 0);
+  // Leaf effects: durationMs or the effect's default.
+  const spec = getEffect(action.effect);
+  const dur = typeof action.durationMs === "number" && action.durationMs >= 0 ? action.durationMs : (spec?.defaultDurationMs ?? 500);
+  return delay + dur;
+}
+
+function collectSlideTargets(slide: AnimSlideData): string[] {
+  const ids = new Set<string>();
+  const visit = (action: PpjsAction): void => {
+    if (Array.isArray(action.targetShapeIds)) {
+      for (const id of action.targetShapeIds) {
+        if (typeof id === "string" && slide.elements.has(id)) ids.add(id);
+      }
+    }
+    if (action.type === "parallel" || action.type === "sequence") {
+      for (const child of action.actions) visit(child);
+    }
+  };
+  for (const step of slide.steps) for (const action of step.actions) visit(action);
+  return [...ids];
+}
