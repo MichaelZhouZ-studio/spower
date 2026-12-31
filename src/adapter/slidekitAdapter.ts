@@ -427,6 +427,28 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
       if (deckId !== el.id) base.ppjsId = el.id;
       if (isFiniteNumber(el.radius) && el.radius !== 0) base.ppjsRadius = el.radius;
 
+      if (el.type === "table" || el.type === "chart" || el.type === "media" || el.type === "svg") {
+        // PATH B (v0.2.0, judged against SlideKit 0.2.0 sources):
+        // - vendor document.js:209 `check(['text','shape','image'].includes(element.type),
+        //   '不支持的元素类型')` — the element type set is closed;
+        // - render.js dispatches rendering by that fixed set; guide.md explicitly
+        //   states "unsupported attributes are not an extension protocol" and there
+        //   is no custom-renderer registration API → Path A does not exist.
+        // Placeholder strategy: transparent rect mirroring geometry, carrying the
+        // full original element in ppjsData (unknown fields survive SlideKit's
+        // validator/history — verified in v0.1.0). The host paints the real
+        // surface over the placeholder node (see src/app/surfaces.ts).
+        base.type = "shape";
+        base.shape = "rect";
+        base.fill = "transparent";
+        base.stroke = "transparent";
+        base.strokeWidth = 0;
+        base.ppjsType = el.type;
+        base.ppjsData = JSON.parse(JSON.stringify(el)) as Record<string, unknown>;
+        deckSlide.elements.push(base);
+        return;
+      }
+
       if (el.type === "text") {
         base.content = htmlToTiptap(el.html, warnings, `${where}.html`);
         const themeFont =
@@ -574,6 +596,7 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
   else doc.assets = {};
 
   deck.slides.forEach((slide, si) => {
+    const usedElIds = new Set<string>();
     const ppjsSlide: Slide = {
       id: typeof slide.ppjsId === "string" ? slide.ppjsId : slide.id,
       name: slide.name,
@@ -604,8 +627,46 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
         rotation: el.rotation ?? 0,
         opacity: el.opacity ?? 1,
       };
+      usedElIds.add(String(pe.id));
       if (typeof el.ppjsRadius === "number") pe.radius = el.ppjsRadius;
       else if (isFiniteNumber(el.radius)) pe.radius = el.radius;
+
+      // PATH B restore: placeholder shape → original extended element
+      const ppjsType = (el as { ppjsType?: unknown }).ppjsType;
+      if (ppjsType === "table" || ppjsType === "chart" || ppjsType === "media" || ppjsType === "svg") {
+        const data = (el as { ppjsData?: unknown }).ppjsData;
+        if (data !== null && typeof data === "object" && !Array.isArray(data)) {
+          const restored = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+          // mirror live geometry (user may have moved/resized the placeholder)
+          restored.x = el.x;
+          restored.y = el.y;
+          restored.w = el.width;
+          restored.h = el.height;
+          restored.rotation = el.rotation ?? 0;
+          restored.opacity = el.opacity ?? 1;
+          // editor duplicates mint fresh deck ids; keep .ppjs ids unique
+          const origId = typeof restored.id === "string" ? restored.id : el.id;
+          if (usedElIds.has(origId)) {
+            let n = 1;
+            while (usedElIds.has(`${origId}@${n}`)) n++;
+            restored.id = `${origId}@${n}`;
+            warnings.push(`${where}: duplicated extended element minted id "${restored.id}"`);
+          } else {
+            restored.id = origId;
+          }
+          usedElIds.add(String(restored.id));
+          pe.id = restored.id;
+          pe.type = ppjsType;
+          for (const [k, v] of Object.entries(restored)) {
+            if (k === "id" || k === "type" || k === "x" || k === "y" || k === "w" || k === "h" || k === "rotation" || k === "opacity") continue;
+            pe[k] = v;
+          }
+          ppjsSlide.elements.push(pe as unknown as PpjsElement);
+          return;
+        }
+        warnings.push(`${where}: placeholder has no ppjsData; element skipped`);
+        return;
+      }
 
       if (el.type === "text") {
         pe.html = tiptapToHtml(el.content as TiptapNode, warnings, `${where}.content`);

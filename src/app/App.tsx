@@ -6,16 +6,28 @@ import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio } from "../mod
 import { validateDoc } from "../validate";
 import { serializeCanon, parseCanon } from "../canon";
 import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../adapter/slidekitAdapter";
+import { syncSurfaces, type SurfaceHooks } from "./surfaces";
+import { Inspector } from "./Inspector";
+
+type StoreLike = {
+  selected: string[];
+  slide: { id: string; elements: Array<Record<string, unknown>> } | undefined;
+  doc: SlideKitDeck;
+  updateElement: (id: string, patch: Record<string, unknown>, group?: string | null) => void;
+  on: (event: string, listener: (payload?: unknown) => void) => () => void;
+};
 
 type EditorHandle = {
   getDocument: () => SlideKitDeck;
   setDocument: (doc: SlideKitDeck) => void;
   on: (event: string, handler: (payload?: unknown) => void) => () => void;
+  store: StoreLike;
+  present: () => void;
+  undo: () => void;
+  redo: () => void;
   destroy: () => void;
   [key: string]: unknown;
 };
-
-type PpjsElementRec = Record<string, unknown> & { type?: string; id?: string };
 
 /** Minimal editable core for acceptance ③: create/edit/add-shape/save/reopen. */
 function ppjsToDeckForLoad(doc: PpjsDoc): SlideKitDeck {
@@ -44,9 +56,48 @@ export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<EditorHandle | null>(null);
   const lastDeckRef = useRef<SlideKitDeck | null>(null);
+  const assetsRef = useRef<Record<string, string>>({});
   const [status, setStatus] = useState("就绪");
   const [ratio, setRatio] = useState<Ratio>("16:9");
   const [customWH, setCustomWH] = useState("2880x2160");
+  const [uiTick, setUiTick] = useState(0);
+
+  const hooksRef = useRef<SurfaceHooks>({});
+  hooksRef.current.resolveAsset = (key: string) => assetsRef.current[key];
+
+  /** Commit an extended-element data mutation through the SlideKit undo stack. */
+  const commitExtended = useCallback((ppjsId: string, mutate: (data: Record<string, unknown>) => void) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    for (const slide of editor.store.doc.slides) {
+      const deckEl = (slide.elements as Array<Record<string, unknown>>).find((e) => String(e.id) === ppjsId);
+      if (deckEl && deckEl.ppjsType) {
+        const data = JSON.parse(JSON.stringify(deckEl.ppjsData ?? {})) as Record<string, unknown>;
+        mutate(data);
+        editor.store.updateElement(String(deckEl.id), { ppjsData: data });
+        return;
+      }
+    }
+  }, []);
+
+  // surface hooks: table cell edits + column width drags (same undo stack)
+  useEffect(() => {
+    hooksRef.current.onCellEdit = (ppjsId, r, c, html) => {
+      commitExtended(ppjsId, (data) => {
+        const rows = data.rows as Array<{ cells: Array<Record<string, unknown>> }>;
+        if (rows?.[r]?.cells?.[c]) rows[r].cells[c].html = html;
+      });
+    };
+    hooksRef.current.onColumnWidth = (ppjsId, col, newW, otherW) => {
+      commitExtended(ppjsId, (data) => {
+        const cols = data.columns as Array<{ w: number }>;
+        if (cols?.[col - 1] && cols?.[col]) {
+          cols[col - 1].w = newW;
+          cols[col].w = otherW;
+        }
+      });
+    };
+  }, [commitExtended]);
 
   const loadPpjsIntoEditor = useCallback((doc: PpjsDoc, label: string) => {
     const issues = validateDoc(doc);
@@ -56,6 +107,7 @@ export function App() {
       return;
     }
     const deck = ppjsToDeckForLoad(doc);
+    assetsRef.current = typeof doc.assets === "object" && doc.assets !== null ? { ...doc.assets } : {};
     editorRef.current?.setDocument(deck);
     lastDeckRef.current = deck;
     setRatio(doc.ratio);
@@ -67,18 +119,37 @@ export function App() {
     const starter = createStarterDeck("未命名演示文稿");
     const { value: deck, warnings } = toSlideKit(starter);
     if (warnings.length > 0) console.warn("starter deck adapter warnings:", warnings);
-    const editor = (createEditor as (c: HTMLElement, o?: unknown) => EditorHandle)(containerRef.current, {
+    const editor = (createEditor as unknown as (c: HTMLElement, o?: unknown) => EditorHandle)(containerRef.current, {
       document: deck,
       locale: "zh-CN",
       ui: { toolbar: true, thumbnails: true, inspector: true },
     });
     editorRef.current = editor;
     lastDeckRef.current = deck;
-    editor.on("change", () => {
-      lastDeckRef.current = editor.getDocument();
-    });
+
+    // repaint extended surfaces + refresh inspector on any editor mutation
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const root = containerRef.current;
+        const cur = editor.getDocument();
+        if (root) syncSurfaces(root, cur, hooksRef.current);
+        setUiTick((t) => t + 1);
+      });
+    };
+    const off = [
+      editor.store.on("change", schedule),
+      editor.store.on("slideChange", schedule),
+      editor.store.on("modeChange", schedule),
+      editor.store.on("selectionChange", schedule),
+    ];
+
     setStatus("就绪（新建空白文档）");
     return () => {
+      off.forEach((fn) => fn());
+      if (raf) cancelAnimationFrame(raf);
       editor.destroy();
       editorRef.current = null;
     };
@@ -175,11 +246,11 @@ export function App() {
         <button onClick={onOpen}>打开 .ppjs</button>
         <button onClick={onSave}>保存 .ppjs</button>
         <button onClick={onReopen}>重开</button>
+        <button onClick={() => editorRef.current?.present()}>演示（Esc 退出）</button>
         <span style={{ color: "#666", fontSize: 13 }}>{status}</span>
       </div>
       <div ref={containerRef} style={{ flex: 1, minHeight: 420, width: "100%" }} />
+      <Inspector editor={editorRef.current} tick={uiTick} />
     </div>
   );
 }
-
-export type { PpjsElementRec };

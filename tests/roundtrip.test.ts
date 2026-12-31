@@ -291,3 +291,43 @@ describe("v0.2.0 extended elements (table/chart/media/svg)", () => {
     });
   }
 });
+
+describe("v0.2.0 Path B adapter (extended elements over placeholders)", () => {
+  it("toSlideKit→fromSlideKit canonical bytes are identical for extended elements", () => {
+    const doc = load("table-chart.ppjs");
+    const back = fromSlideKit(toSlideKit(doc).value).value;
+    expect(serializeCanon(back)).toBe(serializeCanon(doc));
+  });
+
+  it("toSlideKit(fromSlideKit(deck)) structural diff = 0", () => {
+    const doc = load("table-chart.ppjs");
+    const deck1 = toSlideKit(doc).value;
+    const back = fromSlideKit(deck1).value;
+    const deck2 = toSlideKit(back).value;
+    expect(diffDocs(deck1 as unknown as PpjsDoc, deck2 as unknown as PpjsDoc).length).toBe(0);
+  });
+
+  it("unknown fields on extended elements survive the double round trip", () => {
+    const doc = load("table-chart.ppjs");
+    const back = fromSlideKit(toSlideKit(doc).value).value;
+    const table = back.slides[1].elements.find((e) => e.type === "table") as Record<string, unknown>;
+    const chart = back.slides[1].elements.find((e) => e.type === "chart") as Record<string, unknown>;
+    expect(table.customTag).toEqual({ note: "unknown field must survive" });
+    expect((chart.option as Record<string, unknown>).unknownOption).toEqual({ keep: "me" });
+  });
+
+  it("placeholder deck passes SlideKit's own validateDocument", async () => {
+    const { validateDocument } = await import("@local/slidekit");
+    const deck = toSlideKit(load("table-chart.ppjs")).value;
+    expect(() => validateDocument(JSON.parse(JSON.stringify(deck)))).not.toThrow();
+  });
+
+  it("setTableCell mutates cells in place (data model basis for canvas editing)", async () => {
+    const { setTableCell } = await import("../src/app/surfaces");
+    const doc = load("table-chart.ppjs");
+    const table = doc.slides[1].elements.find((e) => e.type === "table") as unknown as Record<string, unknown>;
+    setTableCell(table, 1, 1, "updated");
+    expect(((table.rows as Array<{ cells: Array<{ html: string }> }>)[1].cells[1]).html).toBe("updated");
+    expect(validateDoc(doc).filter((i) => i.severity === "error").length).toBe(0);
+  });
+});
