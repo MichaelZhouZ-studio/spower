@@ -61,15 +61,19 @@ export class SlidekitPort implements AnimPort {
   /**
    * @param getRoot  container whose subtree holds `[data-element-id]` nodes
    * @param getStates model states for the CURRENT slide (id → state)
+   * @param translateId optional ppjs-id → DOM-id translation (deck ids may
+   *                    differ from .ppjs ids only for collision-renamed
+   *                    elements; identity in the normal case)
    */
   constructor(
     private getRoot: () => HTMLElement | null,
     private getStates: () => Map<string, AnimElementState>,
+    private translateId: (id: string) => string = (id) => id,
   ) {}
 
   elementExists(id: string): boolean {
     const root = this.getRoot();
-    return !!root && root.querySelector(`[data-element-id="${cssEscapeId(id)}"]`) !== null;
+    return !!root && root.querySelector(`[data-element-id="${cssEscapeId(this.translateId(id))}"]`) !== null;
   }
 
   getElementState(id: string): AnimElementState | undefined {
@@ -83,7 +87,8 @@ export class SlidekitPort implements AnimPort {
     for (const { id, frame } of frames) {
       const st = states.get(id);
       if (!st) continue;
-      for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(id)}"]`))) {
+      const domId = this.translateId(id);
+      for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(domId)}"]`))) {
         captureNode(node);
         const rot = st.rotation + frame.rotateDelta;
         node.style.transform = `translate(${frame.dx}px, ${frame.dy}px) rotate(${rot}deg) scale(${frame.scale})`;
@@ -103,7 +108,8 @@ export class SlidekitPort implements AnimPort {
     const root = this.getRoot();
     if (!root) return;
     for (const id of ids) {
-      for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(id)}"]`))) {
+      const domId = this.translateId(id);
+      for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(domId)}"]`))) {
         restoreNode(node);
       }
     }

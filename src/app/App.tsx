@@ -8,6 +8,11 @@ import { serializeCanon, parseCanon } from "../canon";
 import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../adapter/slidekitAdapter";
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
 import { Inspector } from "./Inspector";
+import { AnimationPane } from "./AnimationPane";
+import { AnimHistory, animCascadeElement, animStateFromDoc, mergeStepsIntoDoc } from "./animStore";
+import { PresentationEngine } from "../anim/engine";
+import { SlidekitPort } from "../anim/slidekitPort";
+import { PresentController } from "./presentController";
 
 type EditorHandle = {
   element: HTMLElement;
@@ -15,6 +20,7 @@ type EditorHandle = {
   setDocument: (doc: SlideKitDeck) => void;
   on: (event: string, handler: (payload?: unknown) => void) => () => void;
   updateElement: (id: string, patch: Record<string, unknown>) => void;
+  updateSlide: (id: string, patch: Record<string, unknown>) => void;
   present: () => void;
   exitPresent: () => void;
   undo: () => void;
@@ -64,8 +70,63 @@ export function App() {
   const [uiTick, setUiTick] = useState(0);
   const snapRef = useRef<EditorSnap>({ selected: [], slide: undefined, doc: null });
 
+  // --- v0.3.0 animation wiring ---
+  const animHistRef = useRef<AnimHistory>(new AnimHistory({}, 100));
+  const [, setAnimTick] = useState(0);
+  const currentSlideIdRef = useRef<string>("");
+  const prevElementIdsRef = useRef<Map<string, Set<string>>>(new Map());
+  const portModeRef = useRef<{ mode: "edit" | "present"; overlay: HTMLElement | null }>({ mode: "edit", overlay: null });
+  const ppjsIdMapRef = useRef<Map<string, string>>(new Map()); // ppjs id → deck id
+  const surfaceStatesRef = useRef<Map<string, { x: number; y: number; w: number; h: number; rotation: number; opacity: number }>>(new Map());
+  const controllerRef = useRef<PresentController | null>(null);
+  const engineRef = useRef<PresentationEngine | null>(null);
+
   const hooksRef = useRef<SurfaceHooks>({});
   hooksRef.current.resolveAsset = (key: string) => assetsRef.current[key];
+
+  /** Build engine slide data + port lookup tables from a merged ppjs doc. */
+  const syncAnimSurfaceRefs = useCallback((doc: PpjsDoc, deck: SlideKitDeck | null) => {
+    const idMap = new Map<string, string>();
+    const states = new Map<string, { x: number; y: number; w: number; h: number; rotation: number; opacity: number }>();
+    const deckSlides = deck?.slides ?? [];
+    for (const ds of deckSlides) {
+      for (const el of (ds.elements as Array<Record<string, unknown>>) ?? []) {
+        const ppjsId = typeof el.ppjsId === "string" ? el.ppjsId : String(el.id);
+        idMap.set(ppjsId, String(el.id));
+        if (String(ds.id) === currentSlideIdRef.current || ds.id === currentSlideIdRef.current) {
+          states.set(ppjsId, {
+            x: typeof el.x === "number" ? el.x : 0,
+            y: typeof el.y === "number" ? el.y : 0,
+            w: typeof el.width === "number" ? el.width : 100,
+            h: typeof el.height === "number" ? el.height : 100,
+            rotation: typeof el.rotation === "number" ? el.rotation : 0,
+            opacity: typeof el.opacity === "number" ? el.opacity : 1,
+          });
+        }
+      }
+    }
+    void doc;
+    ppjsIdMapRef.current = idMap;
+    surfaceStatesRef.current = states;
+  }, []);
+
+  const portRef = useRef<SlidekitPort | null>(null);
+  if (!portRef.current) {
+    portRef.current = new SlidekitPort(
+      () => {
+        if (portModeRef.current.mode === "present" && portModeRef.current.overlay) return portModeRef.current.overlay;
+        const root = editorRef.current?.element;
+        return root ? root.querySelector<HTMLElement>(".sk-world .sk-slide") : null;
+      },
+      () => surfaceStatesRef.current,
+      (id) => ppjsIdMapRef.current.get(id) ?? id,
+    );
+    engineRef.current = new PresentationEngine(portRef.current, undefined, {
+      onSlideEnd: () => void controllerRef.current?.advanceSlide(),
+      onDeckEnd: () => controllerRef.current?.stop(),
+      onSlideStart: () => void controllerRef.current?.backSlide(),
+    });
+  }
 
   /** Commit an extended-element data mutation through the SlideKit undo stack. */
   const commitExtended = useCallback((ppjsId: string, mutate: (data: Record<string, unknown>) => void) => {
@@ -111,11 +172,14 @@ export function App() {
     }
     const deck = ppjsToDeckForLoad(doc);
     assetsRef.current = typeof doc.assets === "object" && doc.assets !== null ? { ...doc.assets } : {};
+    currentSlideIdRef.current = String(doc.slides[0]?.id ?? "");
     editorRef.current?.setDocument(deck);
     lastDeckRef.current = deck;
+    animHistRef.current.reset(animStateFromDoc(doc));
+    syncAnimSurfaceRefs(doc, deck);
     setRatio(doc.ratio);
     setStatus(`${label}（${doc.slides.length} 页，${deck.width}×${deck.height}）`);
-  }, []);
+  }, [syncAnimSurfaceRefs]);
 
   useEffect(() => {
     if (!containerRef.current || editorRef.current) return;
@@ -136,6 +200,7 @@ export function App() {
     let raf = 0;
     let selIds: string[] = [];
     let slideId: string = deck.slides[0]?.id ?? "";
+    currentSlideIdRef.current = slideId;
     const refresh = () => {
       const cur = editor.getDocument();
       lastDeckRef.current = cur;
@@ -153,6 +218,18 @@ export function App() {
         const root = containerRef.current;
         const cur = editor.getDocument();
         if (root) syncSurfaces(root, cur, hooksRef.current);
+        // Write-time cascade: element deleted → its animations are removed
+        // from the anim store (never read-time filtering).
+        for (const slide of cur.slides) {
+          const ids = new Set(((slide.elements as Array<Record<string, unknown>>) ?? []).map((e) => String(e.ppjsId ?? e.id)));
+          const prev = prevElementIdsRef.current.get(String(slide.id));
+          if (prev) {
+            for (const gone of prev) {
+              if (!ids.has(gone)) animCascadeElement(animHistRef.current, String(slide.id), gone);
+            }
+          }
+          prevElementIdsRef.current.set(String(slide.id), ids);
+        }
         refresh();
       });
     };
@@ -160,6 +237,7 @@ export function App() {
       editor.on("change", schedule),
       editor.on("slideChange", (p) => {
         slideId = String((p as { id?: string })?.id ?? slideId);
+        currentSlideIdRef.current = slideId;
         schedule();
       }),
       editor.on("selectionChange", (p) => {
@@ -211,28 +289,33 @@ export function App() {
     input.click();
   };
 
-  const onSave = () => {
+  /** Deck → .ppjs with animation-store steps merged in. */
+  const deckToMergedDoc = useCallback((): PpjsDoc | null => {
     const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
-    if (!deck) return setStatus("没有可保存的文档");
+    if (!deck) return null;
     const { value: doc, warnings } = fromSlideKit(deck);
     for (const w of warnings) console.warn("adapter warning:", w);
+    return mergeStepsIntoDoc(doc, animHistRef.current);
+  }, []);
+
+  const onSave = () => {
+    const doc = deckToMergedDoc();
+    if (!doc) return setStatus("没有可保存的文档");
     const err = downloadPpjs(doc, `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`);
-    setStatus(err ?? `已保存 .ppjs（校验通过，canonical 序列化；${warnings.length} 条适配警告见控制台）`);
+    setStatus(err ?? "已保存 .ppjs（校验通过，canonical 序列化）");
   };
 
   const onReopen = () => {
-    const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
-    if (!deck) return setStatus("没有可重开的文档");
-    const { value: doc } = fromSlideKit(deck);
+    const doc = deckToMergedDoc();
+    if (!doc) return setStatus("没有可重开的文档");
     loadPpjsIntoEditor(doc, "已重开（round trip：deck → .ppjs → deck）");
   };
 
   const onSwitchRatio = (target: Ratio) => {
     setRatio(target);
     if (target === "custom") return;
-    const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
-    if (!deck) return;
-    const { value: doc } = fromSlideKit(deck);
+    const doc = deckToMergedDoc();
+    if (!doc) return;
     const targetSize = target === "16:9" ? { width: 3840, height: 2160 } : { width: 2880, height: 2160 };
     const scaled = rescalePpjs(doc, targetSize);
     loadPpjsIntoEditor(scaled, `已切换到 ${target}（按 scale=${targetSize.height / resolveSize(doc).height} 线性换算）`);
@@ -241,13 +324,88 @@ export function App() {
   const onApplyCustom = () => {
     const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(customWH.trim());
     if (!m) return setStatus("custom 尺寸格式应为 宽x高");
-    const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
-    if (!deck) return;
-    const { value: doc } = fromSlideKit(deck);
+    const doc = deckToMergedDoc();
+    if (!doc) return;
     const scaled = rescalePpjs(doc, { width: parseInt(m[1], 10), height: parseInt(m[2], 10) });
     scaled.ratio = "custom";
     loadPpjsIntoEditor(scaled, "已应用 custom 尺寸（线性换算）");
   };
+
+  const onPresent = async () => {
+    const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
+    if (!deck) return;
+    const doc = deckToMergedDoc();
+    if (!doc) return;
+    const issues = validateDoc(doc).filter((i) => i.severity === "error");
+    if (issues.length > 0) return setStatus(`演示取消：文档有 ${issues.length} 个校验错误（${issues[0].path}）`);
+    const transitions: Record<string, { type?: string; durationMs?: number; easing?: string } | undefined> = {};
+    for (const slide of doc.slides) transitions[slide.id] = slide.transition as typeof transitions[string];
+    const startIndex = Math.max(0, doc.slides.findIndex((s) => s.id === currentSlideIdRef.current));
+    const controller = new PresentController(portRef.current!, engineRef.current!, editorRef.current!);
+    controllerRef.current = controller;
+    portModeRef.current = { mode: "present", overlay: null };
+    syncAnimSurfaceRefs(doc, deck);
+    // engine paint root switches to the overlay once it exists
+    const origGetRoot = () => {
+      const editorEl = editorRef.current?.element;
+      const overlay = editorEl?.querySelector<HTMLElement>(".sk-presentation");
+      if (overlay) {
+        portModeRef.current.overlay = overlay;
+        return overlay;
+      }
+      return editorEl ? editorEl.querySelector<HTMLElement>(".sk-world .sk-slide") : null;
+    };
+    void origGetRoot;
+    try {
+      await controller.start(doc, {
+        hooks: hooksRef.current,
+        startIndex,
+        transitions,
+        onState: () => setAnimTick((t) => t + 1),
+      });
+      setStatus("演示中（Esc 退出；单击推进）");
+    } catch (e) {
+      portModeRef.current = { mode: "edit", overlay: null };
+      setStatus(`演示启动失败：${(e as Error).message}`);
+    }
+  };
+
+  const onPreview = useCallback((groupIndex: number) => {
+    const deck = editorRef.current?.getDocument() ?? lastDeckRef.current;
+    if (!deck || !engineRef.current) return;
+    const doc = deckToMergedDoc();
+    if (!doc) return;
+    const slide = doc.slides.find((s) => s.id === currentSlideIdRef.current) ?? doc.slides[0];
+    if (!slide) return;
+    const idMap = new Map<string, string>();
+    const states = new Map<string, { x: number; y: number; w: number; h: number; rotation: number; opacity: number }>();
+    const deckSlide = deck.slides.find((s) => String(s.id) === currentSlideIdRef.current || String((s as Record<string, unknown>).ppjsId) === currentSlideIdRef.current);
+    for (const el of ((deckSlide?.elements ?? []) as Array<Record<string, unknown>>)) {
+      const ppjsId = typeof el.ppjsId === "string" ? el.ppjsId : String(el.id);
+      idMap.set(ppjsId, String(el.id));
+      states.set(ppjsId, {
+        x: typeof el.x === "number" ? el.x : 0,
+        y: typeof el.y === "number" ? el.y : 0,
+        w: typeof el.width === "number" ? el.width : 100,
+        h: typeof el.height === "number" ? el.height : 100,
+        rotation: typeof el.rotation === "number" ? el.rotation : 0,
+        opacity: typeof el.opacity === "number" ? el.opacity : 1,
+      });
+    }
+    ppjsIdMapRef.current = idMap;
+    surfaceStatesRef.current = states;
+    void doc;
+    engineRef.current.loadDeck([
+      {
+        id: slide.id,
+        width: doc.size?.width ?? 3840,
+        height: doc.size?.height ?? 2160,
+        steps: (slide.steps ?? []).map((st) => ({ id: st.id, order: st.order, trigger: { type: st.trigger?.type ?? "onClick" }, actions: st.actions ?? [] })),
+        elements: states,
+      },
+    ]);
+    void engineRef.current.previewStep(groupIndex);
+  }, [deckToMergedDoc]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", gap: 6, padding: 8, boxSizing: "border-box" }}>
@@ -268,10 +426,19 @@ export function App() {
         <button onClick={onOpen}>打开 .ppjs</button>
         <button onClick={onSave}>保存 .ppjs</button>
         <button onClick={onReopen}>重开</button>
-        <button onClick={() => editorRef.current?.present()}>演示（Esc 退出）</button>
+        <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
         <span style={{ color: "#666", fontSize: 13 }}>{status}</span>
       </div>
       <div ref={containerRef} style={{ flex: 1, minHeight: 420, width: "100%" }} />
+      <AnimationPane
+        slide={snapRef.current.slide as never}
+        steps={animHistRef.current.getSteps(currentSlideIdRef.current)}
+        selectedIds={snapRef.current.selected}
+        hist={animHistRef.current}
+        tick={uiTick}
+        onPreview={onPreview}
+        onUpdateSlide={(id, patch) => editorRef.current?.updateSlide(id, patch)}
+      />
       <Inspector snap={snapRef.current} updateElement={editorRef.current?.updateElement} tick={uiTick} />
     </div>
   );

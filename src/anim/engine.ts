@@ -263,7 +263,10 @@ export class PresentationEngine {
    */
   async previewStep(groupIndex: number): Promise<void> {
     const slide = this.slides[this.slideIndex >= 0 ? this.slideIndex : 0];
-    if (!slide || groupIndex < 0 || groupIndex >= this.groups.length) return;
+    if (!slide) return;
+    // Edit-mode preview builds groups from the slide's own steps.
+    const groups = this.presenting ? this.groups : buildClickGroups(slide.steps);
+    if (groupIndex < 0 || groupIndex >= groups.length) return;
     this.cancelActiveWork();
     this.previewing = true;
     this.notify();
@@ -273,7 +276,7 @@ export class PresentationEngine {
       const ctx = this.createRunContext();
       this.currentRun = ctx;
       try {
-        await this.runGroupSteps(ctx, this.groups[groupIndex]);
+        await this.runGroupSteps(ctx, groups[groupIndex]);
       } finally {
         if (this.currentRun === ctx) this.currentRun = null;
       }
@@ -307,7 +310,8 @@ export class PresentationEngine {
   }
 
   private createRunContext(): RunContext {
-    return new RunContext(this.port, this.animator, this.slides[this.slideIndex]);
+    const slide = this.slides[this.slideIndex >= 0 ? this.slideIndex : 0];
+    return new RunContext(this.port, this.animator, slide as AnimSlideData);
   }
 
   private cancelActiveWork(): void {
