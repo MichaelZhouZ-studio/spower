@@ -8,3 +8,4 @@ coverage/
 *.local
 *.tsbuildinfo
 vendor/
+tests/out/
