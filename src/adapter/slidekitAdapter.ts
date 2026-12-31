@@ -785,6 +785,9 @@ export function rescalePpjs(doc: PpjsDoc, targetSize: { width: number; height: n
     const out: Record<string, unknown> = { ...a };
     if (isFiniteNumber((a as { dx?: unknown }).dx)) out.dx = round2((a as { dx: number }).dx * factor);
     if (isFiniteNumber((a as { dy?: unknown }).dy)) out.dy = round2((a as { dy: number }).dy * factor);
+    // motionPath: `path` points are RELATIVE (0.0–1.0 slide coordinates) —
+    // dimensionless, so they do NOT scale; durations never scale either.
+    if (Array.isArray((a as { path?: unknown }).path)) out.path = (a as { path: unknown }).path;
     if ((a.type === "parallel" || a.type === "sequence") && Array.isArray(a.actions)) {
       out.actions = a.actions.map(scaleAction);
     }
