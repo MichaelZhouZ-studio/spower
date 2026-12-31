@@ -1,0 +1,458 @@
+/**
+ * SPower .ppjs model — spower/slides v1.
+ *
+ * Forward compatibility: every record type carries an index signature so
+ * unknown fields survive parse → serialize unchanged (format invariant 2).
+ * Serialization canon lives in canon.ts; validation in validate.ts.
+ */
+
+export const FORMAT = "spower/slides" as const;
+export const VERSION = 1 as const;
+
+export type Ratio = "16:9" | "4:3" | "custom";
+
+export interface Size {
+  width: number;
+  height: number;
+  [key: string]: unknown;
+}
+
+export interface Theme {
+  background: string;
+  color: string;
+  accent: string;
+  fontFamily?: string;
+  [key: string]: unknown;
+}
+
+export interface DocMeta {
+  author?: string;
+  company?: string;
+  subject?: string;
+  event?: string;
+  [key: string]: unknown;
+}
+
+export interface FontDecl {
+  family: string;
+  asset?: string;
+  weight?: number;
+  [key: string]: unknown;
+}
+
+export interface MotionTokens {
+  fast?: number;
+  normal?: number;
+  slow?: number;
+  [key: string]: unknown;
+}
+
+export interface ElementLink {
+  slideId: string;
+  [key: string]: unknown;
+}
+
+export interface ElementBase {
+  id: string;
+  type: "text" | "image" | "shape";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number;
+  opacity?: number;
+  radius?: number;
+  link?: ElementLink;
+  [key: string]: unknown;
+}
+
+export interface TextElement extends ElementBase {
+  type: "text";
+  html: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  lineHeight?: number;
+}
+
+export interface ImageElement extends ElementBase {
+  type: "image";
+  src: string;
+  fit?: "cover" | "contain" | "fill";
+}
+
+export interface ShapeElement extends ElementBase {
+  type: "shape";
+  shape: "rect" | "ellipse" | "line";
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+}
+
+export type PpjsElement = TextElement | ImageElement | ShapeElement;
+
+export interface Transition {
+  type: string;
+  durationMs?: number;
+  easing?: string;
+  [key: string]: unknown;
+}
+
+export interface Trigger {
+  type: "onClick" | "withPrevious" | "afterPrevious";
+  [key: string]: unknown;
+}
+
+export interface Step {
+  id: string;
+  order: number;
+  trigger: Trigger;
+  actions: PpjsAction[];
+  [key: string]: unknown;
+}
+
+export interface ActionBase {
+  type: string;
+  targetShapeIds?: string[];
+  kind?: "entrance" | "emphasis" | "exit" | "path";
+  effect?: string;
+  direction?: string;
+  paragraph?: string;
+  durationMs?: number;
+  delayMs?: number;
+  easing?: string;
+  [key: string]: unknown;
+}
+
+export interface FadeInAction extends ActionBase {
+  type: "fadeIn";
+}
+export interface FadeOutAction extends ActionBase {
+  type: "fadeOut";
+}
+export interface MoveAction extends ActionBase {
+  type: "move";
+  dx?: number;
+  dy?: number;
+}
+export interface WaitAction extends ActionBase {
+  type: "wait";
+}
+export interface ParallelAction extends ActionBase {
+  type: "parallel";
+  actions: PpjsAction[];
+}
+export interface SequenceAction extends ActionBase {
+  type: "sequence";
+  actions: PpjsAction[];
+}
+
+export type PpjsAction =
+  | FadeInAction
+  | FadeOutAction
+  | MoveAction
+  | WaitAction
+  | ParallelAction
+  | SequenceAction;
+
+export interface Slide {
+  id: string;
+  name?: string;
+  background?: string;
+  notes?: string;
+  transition?: Transition;
+  elements: PpjsElement[];
+  steps?: Step[];
+  [key: string]: unknown;
+}
+
+export interface PpjsDoc {
+  format: typeof FORMAT;
+  version: number;
+  docId: string;
+  title: string;
+  ratio: Ratio;
+  size?: Size;
+  theme: Theme;
+  meta?: DocMeta;
+  assets?: Record<string, string>;
+  fonts?: FontDecl[];
+  motionTokens?: MotionTokens;
+  slides: Slide[];
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// Defaults (canon omits values equal to these; normalize restores them)
+// ---------------------------------------------------------------------------
+
+export interface PpjsDefaults {
+  rotation: number;
+  opacity: number;
+  radius: number;
+  fit: "cover" | "contain" | "fill";
+  align: "left" | "center" | "right";
+  valign: "top" | "middle" | "bottom";
+  fontWeight: number;
+  lineHeight: number;
+  delayMs: number;
+  easing: string;
+  fadeInKind: "entrance" | "emphasis" | "exit" | "path";
+}
+
+export const DEFAULTS: PpjsDefaults = {
+  rotation: 0,
+  opacity: 1,
+  radius: 0,
+  fit: "cover",
+  align: "left",
+  valign: "top",
+  fontWeight: 400,
+  lineHeight: 1.2,
+  delayMs: 0,
+  easing: "ease-out",
+  fadeInKind: "entrance",
+};
+
+// ---------------------------------------------------------------------------
+// Ratio / size
+// ---------------------------------------------------------------------------
+
+export const BASE_4K_HEIGHT = 2160;
+
+export const RATIO_SIZES: Record<Exclude<Ratio, "custom">, Size> = {
+  "16:9": { width: 3840, height: 2160 },
+  "4:3": { width: 2880, height: 2160 },
+};
+
+/** Resolve the effective canvas size for a doc (declared size wins). */
+export function resolveSize(doc: Pick<PpjsDoc, "ratio" | "size">): Size {
+  if (doc.size && isFiniteNumber(doc.size.width) && isFiniteNumber(doc.size.height)) {
+    return { width: doc.size.width, height: doc.size.height };
+  }
+  if (doc.ratio === "custom") {
+    // custom without an explicit size is invalid; validation reports it.
+    return { width: 0, height: 0 };
+  }
+  return { ...RATIO_SIZES[doc.ratio] };
+}
+
+/** Linear scale of a canvas against the 4K baseline height. */
+export function scaleOf(size: Size): number {
+  return size.height / BASE_4K_HEIGHT;
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic id minting
+// ---------------------------------------------------------------------------
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * Mint a deterministic id: `<prefix>-N` where N is the smallest positive
+ * integer not colliding with any existing id of the same prefix inside `doc`.
+ * Deterministic given (doc, prefix) — safe for both UI and generators.
+ */
+export function mintId(
+  doc: Pick<PpjsDoc, "slides">,
+  prefix: string,
+  scope?: Slide,
+): string {
+  const used = new Set<string>();
+  for (const s of doc.slides) {
+    used.add(s.id);
+    for (const el of s.elements) used.add(el.id);
+    for (const st of s.steps ?? []) {
+      used.add(st.id);
+      collectActionIds(st.actions, used);
+    }
+    if (scope === undefined) continue;
+  }
+  if (scope) {
+    for (const el of scope.elements) used.add(el.id);
+  }
+  let n = 1;
+  while (used.has(`${prefix}-${n}`)) n++;
+  return `${prefix}-${n}`;
+}
+
+function collectActionIds(actions: PpjsAction[] | undefined, used: Set<string>): void {
+  for (const a of actions ?? []) {
+    if (typeof a.id === "string") used.add(a.id);
+    if (a.type === "parallel" || a.type === "sequence") collectActionIds(a.actions, used);
+  }
+}
+
+function randomUUID(): string {
+  const g = globalThis as { crypto?: { randomUUID?: () => string } };
+  if (g.crypto?.randomUUID) return g.crypto.randomUUID();
+  // Deterministic fallback for environments without crypto.randomUUID.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+/** Mint a fresh docId at document creation time (never regenerated). */
+export function mintDocId(): string {
+  return randomUUID();
+}
+
+// ---------------------------------------------------------------------------
+// Factories
+// ---------------------------------------------------------------------------
+
+export function newTextElement(partial: Omit<TextElement, "type">): TextElement {
+  return { type: "text", ...partial };
+}
+
+export function newImageElement(partial: Omit<ImageElement, "type">): ImageElement {
+  return { type: "image", ...partial };
+}
+
+export function newShapeElement(partial: Omit<ShapeElement, "type">): ShapeElement {
+  return { type: "shape", ...partial };
+}
+
+export function newStep(
+  doc: Pick<PpjsDoc, "slides">,
+  slide: Slide,
+  partial: Omit<Step, "id" | "order"> & { id?: string },
+): Step {
+  const order = (slide.steps ?? []).reduce((m, s) => Math.max(m, s.order + 1), 0);
+  return {
+    id: partial.id ?? mintId(doc, "step", slide),
+    order,
+    trigger: partial.trigger ?? { type: "onClick" },
+    actions: partial.actions ?? [],
+  };
+}
+
+export function newSlide(doc: Pick<PpjsDoc, "slides">, partial: Omit<Slide, "id"> & { id?: string }): Slide {
+  return {
+    id: partial.id ?? mintId(doc, "slide"),
+    name: partial.name,
+    background: partial.background,
+    notes: partial.notes,
+    transition: partial.transition,
+    elements: partial.elements ?? [],
+    steps: partial.steps ?? [],
+  };
+}
+
+export function newAction(partial: PpjsAction): PpjsAction {
+  return partial;
+}
+
+// ---------------------------------------------------------------------------
+// Starter deck
+// ---------------------------------------------------------------------------
+
+export function createStarterDeck(
+  title: string,
+  opts?: { ratio?: Ratio; size?: Size },
+): PpjsDoc {
+  const ratio: Ratio = opts?.ratio ?? "16:9";
+  const size = opts?.size ?? (ratio === "custom" ? undefined : { ...RATIO_SIZES[ratio] });
+  const doc: PpjsDoc = {
+    format: FORMAT,
+    version: VERSION,
+    docId: mintDocId(),
+    title,
+    ratio,
+    ...(size ? { size } : {}),
+    theme: {
+      background: "#101418",
+      color: "#F2F0EA",
+      accent: "#FF9E8A",
+      fontFamily: "DengXian, SimSun, sans-serif",
+    },
+    meta: { author: "", company: "", subject: "", event: "" },
+    assets: {},
+    fonts: [],
+    motionTokens: { fast: 300, normal: 600, slow: 1200 },
+    slides: [],
+  };
+  const cover: Slide = newSlide(doc, {
+    id: "s1",
+    name: "封面",
+    background: "#101418",
+    notes: "",
+    elements: [
+      newTextElement({
+        id: "title",
+        x: 288,
+        y: 900,
+        w: 3264,
+        h: 540,
+        html: title,
+        fontSize: 252,
+        fontFamily: "DengXian, SimSun, sans-serif",
+        fontWeight: 800,
+        color: "#F2F0EA",
+        align: "left",
+        valign: "top",
+        lineHeight: 1.05,
+      }),
+    ],
+    steps: [],
+  });
+  doc.slides.push(cover);
+  return doc;
+}
+
+// ---------------------------------------------------------------------------
+// Parse / serialize plumbing shared by canon.ts and the app
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize a parsed document: fill omitted defaults back in so that
+ * parse(canon(doc)) deep-equals normalize(parse(doc)).
+ * Normalization never deletes or renames fields (forward compatibility).
+ */
+export function normalize(raw: unknown): PpjsDoc {
+  return normalizeValue(raw) as PpjsDoc;
+}
+
+function normalizeValue(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(normalizeValue);
+  if (v === null || typeof v !== "object") return v;
+  const obj = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(obj)) {
+    out[k] = normalizeValue(val);
+  }
+  applyDefaults(out);
+  return out;
+}
+
+function applyDefaults(obj: Record<string, unknown>): void {
+  // Element base defaults
+  if (typeof obj.type === "string" && ["text", "image", "shape"].includes(obj.type)) {
+    if (obj.rotation === undefined) obj.rotation = DEFAULTS.rotation;
+    if (obj.opacity === undefined) obj.opacity = DEFAULTS.opacity;
+    if (obj.radius === undefined) obj.radius = DEFAULTS.radius;
+    if (obj.type === "image" && obj.fit === undefined) obj.fit = DEFAULTS.fit;
+    if (obj.type === "text") {
+      if (obj.fontWeight === undefined) obj.fontWeight = DEFAULTS.fontWeight;
+      if (obj.align === undefined) obj.align = DEFAULTS.align;
+      if (obj.valign === undefined) obj.valign = DEFAULTS.valign;
+      if (obj.lineHeight === undefined) obj.lineHeight = DEFAULTS.lineHeight;
+    }
+  }
+  // Action defaults
+  if (typeof obj.type === "string" && isActionType(obj.type)) {
+    if (obj.delayMs === undefined) obj.delayMs = DEFAULTS.delayMs;
+    if (obj.easing === undefined) obj.easing = DEFAULTS.easing;
+    if (obj.type === "fadeIn" && obj.kind === undefined) obj.kind = DEFAULTS.fadeInKind;
+  }
+}
+
+export function isActionType(t: string): boolean {
+  return ["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"].includes(t);
+}

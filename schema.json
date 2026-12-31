@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spower.dev/schema/v1/schema.json",
+  "title": "SPower .ppjs document (spower/slides v1)",
+  "type": "object",
+  "required": ["format", "version", "docId", "title", "ratio", "theme", "slides"],
+  "additionalProperties": true,
+  "properties": {
+    "format": { "const": "spower/slides" },
+    "version": { "const": 1 },
+    "docId": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "ratio": { "enum": ["16:9", "4:3", "custom"] },
+    "size": {
+      "type": "object",
+      "required": ["width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "exclusiveMinimum": 0 },
+        "height": { "type": "integer", "exclusiveMinimum": 0 }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "required": ["background", "color", "accent"],
+      "additionalProperties": true,
+      "properties": {
+        "background": { "type": "string" },
+        "color": { "type": "string" },
+        "accent": { "type": "string" },
+        "fontFamily": { "type": "string" }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "author": { "type": "string" },
+        "company": { "type": "string" },
+        "subject": { "type": "string" },
+        "event": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "fonts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["family"],
+        "additionalProperties": true,
+        "properties": {
+          "family": { "type": "string" },
+          "asset": { "type": "string" },
+          "weight": { "type": "integer", "minimum": 100, "maximum": 900 }
+        }
+      }
+    },
+    "motionTokens": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "fast": { "type": "number", "minimum": 0 },
+        "normal": { "type": "number", "minimum": 0 },
+        "slow": { "type": "number", "minimum": 0 }
+      }
+    },
+    "slides": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/slide" }
+    }
+  },
+  "$defs": {
+    "slide": {
+      "type": "object",
+      "required": ["id", "elements"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "background": { "type": "string" },
+        "notes": { "type": "string" },
+        "transition": {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "type": "string" },
+            "durationMs": { "type": "number", "minimum": 0 },
+            "easing": { "type": "string" }
+          }
+        },
+        "elements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/element" }
+        },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        }
+      }
+    },
+    "elementBase": {
+      "type": "object",
+      "required": ["id", "type", "x", "y", "w", "h"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "w": { "type": "number", "exclusiveMinimum": 0 },
+        "h": { "type": "number", "exclusiveMinimum": 0 },
+        "rotation": { "type": "number" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "radius": { "type": "number", "minimum": 0 },
+        "link": {
+          "type": "object",
+          "required": ["slideId"],
+          "additionalProperties": true,
+          "properties": {
+            "slideId": { "type": "string" }
+          }
+        }
+      }
+    },
+    "element": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "text" },
+            "html": { "type": "string" },
+            "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+            "fontFamily": { "type": "string" },
+            "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
+            "color": { "type": "string" },
+            "align": { "enum": ["left", "center", "right"] },
+            "valign": { "enum": ["top", "middle", "bottom"] },
+            "lineHeight": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "html"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "image" },
+            "src": { "type": "string", "minLength": 1 },
+            "fit": { "enum": ["cover", "contain", "fill"] }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "src"]
+        },
+        {
+          "$ref": "#/$defs/elementBase",
+          "properties": {
+            "type": { "const": "shape" },
+            "shape": { "enum": ["rect", "ellipse", "line"] },
+            "fill": { "type": "string" },
+            "stroke": { "type": "string" },
+            "strokeWidth": { "type": "number", "minimum": 0 }
+          },
+          "required": ["id", "type", "x", "y", "w", "h", "shape"]
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "order", "trigger", "actions"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "order": { "type": "integer", "minimum": 0 },
+        "trigger": {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "enum": ["onClick", "withPrevious", "afterPrevious"] }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/action" }
+        }
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "fadeIn" },
+            "targetShapeIds": { "type": "array", "items": { "type": "string" } },
+            "kind": { "enum": ["entrance", "emphasis", "exit", "path"] },
+            "effect": { "type": "string" },
+            "direction": { "type": "string" },
+            "paragraph": { "type": "string" },
+            "durationMs": { "type": "number", "minimum": 0 },
+            "delayMs": { "type": "number", "minimum": 0 },
+            "easing": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "fadeOut" },
+            "targetShapeIds": { "type": "array", "items": { "type": "string" } },
+            "kind": { "enum": ["entrance", "emphasis", "exit", "path"] },
+            "effect": { "type": "string" },
+            "direction": { "type": "string" },
+            "paragraph": { "type": "string" },
+            "durationMs": { "type": "number", "minimum": 0 },
+            "delayMs": { "type": "number", "minimum": 0 },
+            "easing": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "targetShapeIds"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "move" },
+            "targetShapeIds": { "type": "array", "items": { "type": "string" } },
+            "kind": { "enum": ["entrance", "emphasis", "exit", "path"] },
+            "dx": { "type": "number" },
+            "dy": { "type": "number" },
+            "durationMs": { "type": "number", "minimum": 0 },
+            "delayMs": { "type": "number", "minimum": 0 },
+            "easing": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "wait" },
+            "durationMs": { "type": "number", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "actions"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "parallel" },
+            "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "actions"],
+          "additionalProperties": true,
+          "properties": {
+            "type": { "const": "sequence" },
+            "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
+          }
+        }
+      ]
+    }
+  }
+}
