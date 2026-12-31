@@ -427,7 +427,11 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
 
       if (el.type === "text") {
         base.content = htmlToTiptap(el.html, warnings, `${where}.html`);
-        base.fontFamily = sanitizeFontFamily(el.fontFamily, "Arial", warnings, `${where}.fontFamily`);
+        const themeFont =
+          doc.theme && typeof (doc.theme as { fontFamily?: unknown }).fontFamily === "string"
+            ? (doc.theme as { fontFamily: string }).fontFamily
+            : "Arial";
+        base.fontFamily = sanitizeFontFamily(el.fontFamily ?? themeFont, "Arial", warnings, `${where}.fontFamily`);
         if (isFiniteNumber(el.fontSize)) {
           const pt = Math.min(256, Math.max(1, round2(el.fontSize * PX_TO_PT)));
           if (round2(el.fontSize * PX_TO_PT) > 256) warnings.push(`${where}.fontSize clamped to 256pt`);
