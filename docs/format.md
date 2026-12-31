@@ -20,7 +20,16 @@
 **默认无动画**：只有显式写进该页 `steps` 才有动画。
 
 - **对齐层（PowerPoint 心智模型）**：分类 `kind: entrance|emphasis|exit|path`；触发 `trigger: onClick|withPrevious|afterPrevious`；计时 `durationMs` / `delayMs`（PowerPoint 用秒，本格式存毫秒）；效果 `effect` / `direction` / `paragraph`；顺序 `seq` / `order`；页级 `transition { type, durationMs, easing }`。总占用 = 延迟 + 持续时间。
+- **触发语义（v0.3.0 实现，对齐 PowerPoint）**：steps 按触发分区为**点击组**——每个 `onClick` step 开新组，`withPrevious` / `afterPrevious` 并入当前组。组内：`withPrevious` 与前一步同时起，`afterPrevious` 在前一步完成瞬间起；step 时长 = 组内各 action 的 max(delayMs + durationMs)；step 内 actions 并行、各自 delayMs 相对 step 起点。
+- **effect 词表（v0.3.0，PPTX-safe 子集，取交集不取并集）**：
+  - 入场（type `fadeIn`）：`appear` / `fade` / `flyIn`+direction / `wipe`+direction / `zoomIn` / `floatIn`
+  - 强调（type `move`）：`pulse` / `spin`
+  - 退场（type `fadeOut`）：`disappear` / `fadeOut` / `flyOut`+direction
+  - 路径（type `move`）：`motionPath`+`path`（相对 slide size 0.0–1.0 的折线点列，无量纲、不随比例缩放）
+  - **no-downgrade**：未知 effect / easing / direction 一律被 `spctl validate` 拒绝，绝不替换成近似效果。`effect` 缺省时保留 v0.1.0 原语语义（fadeIn→fade、fadeOut→fadeOut、move→dx/dy 位移）。
+  - 词表注册表 `src/anim/effects.ts`，每个效果声明 `presetClass` / `direction?` / `needsPath?` / `exportBehavior`（当前全部 native；未来 web-only 效果导出时给声明式损失 warning）。
 - **差异化层（JSON 特有，全部为可选附加字段，不得破坏对齐层）**：`parallel` / `sequence` 任意嵌套、`motionTokens` 参数化绑定、条件/状态分支、可复现 seek 标记、跨页 morph 由 `id` / `morphId` 推导、动画配方引用。
+- **播放即视觉层**：动画运行时只写渲染表面的视觉覆盖（inline transform/opacity/visibility/clip-path，组合 model rotation），不改文档数据——结构性绕过 undo 历史；导出 / 缩略图 / 打印一律画终态（settled frame）。孤儿动画：删元素**写时级联清理**其动画（读时过滤禁止）；文件中出现孤儿动画 → validate error 带路径。
 - PPTX 导出时未映射项进 approximated / dropped 台账（保真台账，后置实现）。
 
 ## 比例与尺寸规格

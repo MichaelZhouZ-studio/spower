@@ -2,7 +2,7 @@
 
 **SPower = 一份格式 + 两个一等公民入口（Agent Skill / 人类编辑器）+ 两条交付出口（自包含 HTML / PPTX）。**
 
-`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.2.0：编辑完备**（动画时间轴将在 v0.3.0 落地）。
+`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.3.0：动画时间轴（对齐 PowerPoint）**。
 
 ## 格式一句话
 
@@ -35,19 +35,20 @@
 - 官方模型通道
 - ZIP 容器（`.ppjs` 保持明文单文件 JSON，资源以 `data:` URI 内嵌进 `assets`）
 
-## 当前边界（v0.2.0）
+## 当前边界（v0.3.0）
 
-- 已落地：table/chart/media/svg 四类扩展元素（schema 附加式扩展）、属性面板（Inspector）、缩略图同源渲染、撤销重做、Esc 演示、PDF / 逐页 PNG / 长图导出（playwright-core + 本机 Edge）。
-- SlideKit 扩展采用**路径 B**：SlideKit 类型封闭（只收 text/shape/image），扩展元素以透明 rect 占位（`ppjsType` / `ppjsData`）承载，宿主对画布 / 缩略图 / 放映的 `[data-element-id]` 节点注入同源渲染输出。
-- 不实现：动画运行时 / 时间轴 UI（v0.3.0）、PPTX 互转、`.ppjs.html` 打包、Tauri 壳、Skill 文档包、`window.spower.loadDoc`、协作。
-- charts-lite 只覆盖 bar / line / pie 三类，为已知边界，不在 v0.3.0 扩展（详见 docs/format.md）。
+- 已落地：table/chart/media/svg 四类扩展元素（路径 B 占位注入）、属性面板、缩略图同源渲染、撤销重做、PDF / 逐页 PNG / 长图导出、**动画时间轴**——PPTX-safe 效果词表（12 个）、三种触发（单击时 / 与上一动画同时 / 上一动画之后）、动画窗格（增删重排 / 计时 / 拖拽时间条 / 单步预览 / 逐页显式开关 / 语义预设）、独立撤销栈、页级 transition（none/fade）。
+- 动画播放为**视觉层覆盖**（inline transform/opacity/visibility/clip-path），不写文档数据 → 结构性绕过 undo 历史，导出 / 缩略图 / 打印一律画终态（settled frame 纪律）。
+- charts-lite 只覆盖 bar / line / pie 三类；paragraph 按段落动画只做校验不做 UI；页面停留时长字段不存在，「整页总时长 > 停留」lint 落 v0.4.0；pause 恢复为快进语义（逐帧续播落 v0.4.0）。
+- 不实现：PPTX 互转、`.ppjs.html` 打包、Tauri 壳、Skill 文档包、`window.spower.loadDoc`、协作、JSON 差异化动画层（嵌套组 / motionTokens 参数化 / 条件分支 / 配方库）、跨页 morph tween。
 - 编辑能力直接复用 SlideKit：局部富文本、拖拽缩放旋转吸附、多选对齐分布、图层锁定、撤销重做、缩放、放映。
-- 一切渲染与导出线性缩放，不做响应式重排。
+- 一切渲染与导出线性缩放（动画位移量随 scale 换算，**时长不缩放**），不做响应式重排。
 
 ## 仓库内容归属
 
 - `evidence.html`、`src/app/evidence.ts`、`scripts/ui-evidence.ts` 是 **v0.2.0 一次性实机留证产物**（浏览器端验证路径 B 注入），不是应用运行时代码。
-- `scripts/export.ts`（导出）、`scripts/close-loop.ts`（v0.1.0 闭环验证）、`scripts/sk-check*.ts`（SlideKit 收货验证）是**可复现脚本**。
+- `evidence-anim.html`、`src/app/evidence-anim.ts`、`scripts/anim-evidence.ts` 是 **v0.3.0 一次性实机留证产物**（加载 → 单步预览 → 调时长 → 保存重开 → 演示推进），不是应用运行时代码。
+- `scripts/export.ts`（导出）、`scripts/close-loop.ts`（v0.1.0 闭环验证）、`scripts/sk-check*.ts`（SlideKit 收货验证）、`scripts/anim-evidence.ts`（v0.3.0 留证驱动）是**可复现脚本**。
 - 根目录这两个 HTML / 证据入口均为验证用途，可随时重跑，不参与构建产物。
 
 ## 已知 warning
