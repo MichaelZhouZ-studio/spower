@@ -312,7 +312,7 @@
               "durationMs": 600,
               "delayMs": 0,
               "kind": "exit",
-              "effect": "fade"
+              "effect": "fadeOut"
             }
           ]
         },

@@ -4,19 +4,47 @@
   "docId": "11111111-2222-4333-8444-555555555555",
   "title": "V1",
   "ratio": "16:9",
-  "size": { "width": 3840, "height": 2160 },
-  "theme": { "background": "#101418", "color": "#F2F0EA", "accent": "#FF9E8A", "fontFamily": "DengXian, SimSun, sans-serif" },
-  "meta": { "author": "", "company": "", "subject": "", "event": "" },
+  "size": {
+    "width": 3840,
+    "height": 2160
+  },
+  "theme": {
+    "background": "#101418",
+    "color": "#F2F0EA",
+    "accent": "#FF9E8A",
+    "fontFamily": "DengXian, SimSun, sans-serif"
+  },
+  "meta": {
+    "author": "",
+    "company": "",
+    "subject": "",
+    "event": ""
+  },
   "assets": {},
   "fonts": [],
-  "motionTokens": { "fast": 300, "normal": 600, "slow": 1200 },
+  "motionTokens": {
+    "fast": 300,
+    "normal": 600,
+    "slow": 1200
+  },
   "slides": [
     {
       "id": "s1",
       "name": "封面",
       "background": "#101418",
       "elements": [
-        { "id": "title", "type": "text", "x": 288, "y": 900, "w": 3264, "h": 540, "html": "标题", "fontSize": 252, "fontWeight": 800, "color": "#F2F0EA" }
+        {
+          "id": "title",
+          "type": "text",
+          "x": 288,
+          "y": 900,
+          "w": 3264,
+          "h": 540,
+          "html": "标题",
+          "fontSize": 252,
+          "fontWeight": 800,
+          "color": "#F2F0EA"
+        }
       ],
       "steps": []
     },
@@ -25,36 +53,104 @@
       "name": "正文",
       "background": "#101418",
       "elements": [
-        { "id": "title", "type": "text", "x": 288, "y": 180, "w": 3264, "h": 300, "html": "第二页标题", "fontSize": 120, "color": "#F2F0EA" },
-        { "id": "subtitle", "type": "text", "x": 288, "y": 600, "w": 3264, "h": 240, "html": "副标题", "fontSize": 84, "color": "#F2F0EA" },
-        { "id": "box1", "type": "shape", "x": 288, "y": 1000, "w": 1200, "h": 600, "shape": "rect", "fill": "#22303c", "stroke": "#FF9E8A", "strokeWidth": 6, "radius": 24 }
+        {
+          "id": "title",
+          "type": "text",
+          "x": 288,
+          "y": 180,
+          "w": 3264,
+          "h": 300,
+          "html": "第二页标题",
+          "fontSize": 120,
+          "color": "#F2F0EA"
+        },
+        {
+          "id": "subtitle",
+          "type": "text",
+          "x": 288,
+          "y": 600,
+          "w": 3264,
+          "h": 240,
+          "html": "副标题",
+          "fontSize": 84,
+          "color": "#F2F0EA"
+        },
+        {
+          "id": "box1",
+          "type": "shape",
+          "x": 288,
+          "y": 1000,
+          "w": 1200,
+          "h": 600,
+          "shape": "rect",
+          "fill": "#22303c",
+          "stroke": "#FF9E8A",
+          "strokeWidth": 6,
+          "radius": 24
+        }
       ],
       "steps": [
         {
           "id": "step-1",
           "order": 0,
-          "trigger": { "type": "onClick" },
+          "trigger": {
+            "type": "onClick"
+          },
           "actions": [
-            { "type": "fadeIn", "targetShapeIds": ["title"], "effect": "fade", "durationMs": 600 }
+            {
+              "type": "fadeIn",
+              "targetShapeIds": [
+                "title"
+              ],
+              "effect": "fade",
+              "durationMs": 600
+            }
           ]
         },
         {
           "id": "step-2",
           "order": 1,
-          "trigger": { "type": "onClick" },
+          "trigger": {
+            "type": "onClick"
+          },
           "actions": [
-            { "type": "parallel", "actions": [
-              { "type": "move", "targetShapeIds": ["box1"], "dx": 0, "dy": -72, "durationMs": 800 },
-              { "type": "wait", "durationMs": 200 }
-            ] }
+            {
+              "type": "parallel",
+              "actions": [
+                {
+                  "type": "move",
+                  "targetShapeIds": [
+                    "box1"
+                  ],
+                  "dx": 0,
+                  "dy": -72,
+                  "durationMs": 800
+                },
+                {
+                  "type": "wait",
+                  "durationMs": 200
+                }
+              ]
+            }
           ]
         },
         {
           "id": "step-3",
           "order": 2,
-          "trigger": { "type": "withPrevious" },
+          "trigger": {
+            "type": "withPrevious"
+          },
           "actions": [
-            { "type": "fadeOut", "targetShapeIds": ["subtitle"], "durationMs": 600, "delayMs": 0, "kind": "exit", "effect": "fade" }
+            {
+              "type": "fadeOut",
+              "targetShapeIds": [
+                "subtitle"
+              ],
+              "durationMs": 600,
+              "delayMs": 0,
+              "kind": "exit",
+              "effect": "fadeOut"
+            }
           ]
         }
       ]
@@ -64,17 +160,42 @@
       "name": "结尾",
       "background": "#101418",
       "notes": "第三页备注",
-      "transition": { "type": "morph", "durationMs": 600, "easing": "ease-in-out" },
+      "transition": {
+        "type": "morph",
+        "durationMs": 600,
+        "easing": "ease-in-out"
+      },
       "elements": [
-        { "id": "subtitle", "type": "text", "x": 288, "y": 600, "w": 3264, "h": 240, "html": "第三页副标题（与第二页同 id：morph 连续性）", "fontSize": 84, "color": "#F2F0EA" }
+        {
+          "id": "subtitle",
+          "type": "text",
+          "x": 288,
+          "y": 600,
+          "w": 3264,
+          "h": 240,
+          "html": "第三页副标题（与第二页同 id：morph 连续性）",
+          "fontSize": 84,
+          "color": "#F2F0EA"
+        }
       ],
       "steps": [
         {
           "id": "step-1",
           "order": 0,
-          "trigger": { "type": "afterPrevious" },
+          "trigger": {
+            "type": "afterPrevious"
+          },
           "actions": [
-            { "type": "fadeIn", "targetShapeIds": ["subtitle"], "durationMs": 600, "delayMs": 0, "kind": "entrance", "effect": "fade" }
+            {
+              "type": "fadeIn",
+              "targetShapeIds": [
+                "subtitle"
+              ],
+              "durationMs": 600,
+              "delayMs": 0,
+              "kind": "entrance",
+              "effect": "fade"
+            }
           ]
         }
       ]

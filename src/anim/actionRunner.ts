@@ -173,7 +173,9 @@ export async function runAction(ctx: RunContext, action: PpjsAction): Promise<vo
     }
   }
 
-  const effect = spec?.effect ?? "";
+  // Absent effect keeps the v0.1.0 primitive semantics (validated upstream):
+  // fadeIn→fade, fadeOut→fadeOut, move→raw dx/dy translate.
+  const effect = spec?.effect ?? (action.type === "fadeIn" ? "fade" : action.type === "fadeOut" ? "fadeOut" : action.type === "move" ? "rawMove" : "");
   switch (effect) {
     case "appear":
       for (const id of targets) applyFrame(ctx, id, { hidden: false, opacity: modelOpacity(ctx, id) });
@@ -235,6 +237,13 @@ export async function runAction(ctx: RunContext, action: PpjsAction): Promise<vo
       };
       for (const id of targets) applyFrame(ctx, id, { hidden: false, clip: wipeInset(0) });
       await runTween(ctx, targets, durationMs, action.easing, (t) => ({ clip: wipeInset(t) }));
+      return;
+    }
+    case "rawMove": {
+      // v0.1.0 primitive: translate by (dx, dy) in canvas units.
+      const dx = typeof (action as { dx?: unknown }).dx === "number" ? (action as { dx: number }).dx : 0;
+      const dy = typeof (action as { dy?: unknown }).dy === "number" ? (action as { dy: number }).dy : 0;
+      await runTween(ctx, targets, durationMs, action.easing, (t) => ({ dx: dx * t, dy: dy * t }));
       return;
     }
     case "pulse": {
@@ -304,8 +313,17 @@ export function applyActionInstant(ctx: RunContext, action: PpjsAction): void {
   const targets = existingTargets(ctx, action.targetShapeIds);
   const dir = typeof action.direction === "string" ? action.direction : "";
   const slide = ctx.slide;
+  const resolved =
+    spec?.effect ??
+    (action.type === "fadeIn" ? "fade" : action.type === "fadeOut" ? "fadeOut" : action.type === "move" ? "rawMove" : "");
 
-  switch (spec?.effect ?? "") {
+  switch (resolved) {
+    case "rawMove": {
+      const dx = typeof (action as { dx?: unknown }).dx === "number" ? (action as { dx: number }).dx : 0;
+      const dy = typeof (action as { dy?: unknown }).dy === "number" ? (action as { dy: number }).dy : 0;
+      for (const id of targets) applyFrame(ctx, id, { dx, dy });
+      return;
+    }
     case "appear":
     case "fade":
     case "zoomIn":

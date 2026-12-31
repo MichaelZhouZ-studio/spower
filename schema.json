@@ -287,7 +287,7 @@
             "kind": { "enum": ["entrance", "emphasis", "exit", "path"] },
             "effect": { "type": "string" },
             "direction": { "type": "string" },
-            "paragraph": { "type": "string" },
+            "paragraph": { "type": "integer", "minimum": 0 },
             "durationMs": { "type": "number", "minimum": 0 },
             "delayMs": { "type": "number", "minimum": 0 },
             "easing": { "type": "string" }
@@ -303,7 +303,7 @@
             "kind": { "enum": ["entrance", "emphasis", "exit", "path"] },
             "effect": { "type": "string" },
             "direction": { "type": "string" },
-            "paragraph": { "type": "string" },
+            "paragraph": { "type": "integer", "minimum": 0 },
             "durationMs": { "type": "number", "minimum": 0 },
             "delayMs": { "type": "number", "minimum": 0 },
             "easing": { "type": "string" }

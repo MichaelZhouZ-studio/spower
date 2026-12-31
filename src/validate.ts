@@ -17,6 +17,8 @@ import {
   type Slide,
   type Step,
 } from "./model";
+import { EFFECTS } from "./anim/effects";
+import { isLegalEasing } from "./anim/easings";
 
 export type Severity = "error" | "warning";
 
@@ -29,6 +31,13 @@ export interface Issue {
 const TEXT_TAGS_ALLOWED = new Set(["b", "i", "u", "s", "code", "br", "span"]);
 const ACTION_TYPES = new Set(["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"]);
 const TRIGGER_TYPES = new Set(["onClick", "withPrevious", "afterPrevious"]);
+
+// v0.3.0 animation vocabulary (no-downgrade): unknown effect / trigger /
+// easing / direction is REJECTED, never auto-replaced with a near match.
+const EFFECT_BY_NAME = new Map(EFFECTS.map((s) => [s.effect, s]));
+const WEB_ONLY_EFFECTS = new Set(EFFECTS.filter((s) => s.exportBehavior === "web-only").map((s) => s.effect));
+/** Lint threshold: animations attached to a single element before warning. */
+const ANIM_PER_ELEMENT_WARN = 8;
 
 // 4K-magnitude floors (at scale = 1, i.e. height 2160), from docs/format.md.
 const FONT_FLOOR_TITLE = 84;
@@ -263,7 +272,7 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
       return;
     }
     step.actions.forEach((a, m) => {
-      validateAction(a, `${p}.actions[${m}]`, elIds, err);
+      validateAction(a, `${p}.actions[${m}]`, elIds, sink);
     });
   });
 
@@ -275,6 +284,33 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     if (!orders.includes(want)) {
       err(`${basePath}.steps`, `step orders must be continuous 0..${orders.length - 1}; missing ${want}`);
       break;
+    }
+  }
+
+  // Animation lint (cheap deterministic checks):
+  // - orphan animations are already an ERROR at action level (targetShapeIds
+  //   must exist); write-time cascade cleanup lives in the animation pane
+  //   store (delete element → its actions are removed), never read-time filtering.
+  // - a single element carrying more than ANIM_PER_ELEMENT_WARN actions → warning.
+  const perElement = new Map<string, number>();
+  const countTargets = (a: unknown): void => {
+    if (a === null || typeof a !== "object") return;
+    const act = a as PpjsAction;
+    if (Array.isArray(act.targetShapeIds)) {
+      for (const tid of act.targetShapeIds) perElement.set(tid, (perElement.get(tid) ?? 0) + 1);
+    }
+    if (act.type === "parallel" || act.type === "sequence") {
+      for (const child of act.actions ?? []) countTargets(child);
+    }
+  };
+  for (const st of steps) {
+    if (st && typeof st === "object" && Array.isArray((st as Step).actions)) {
+      for (const a of (st as Step).actions) countTargets(a);
+    }
+  }
+  for (const [id, count] of perElement) {
+    if (count > ANIM_PER_ELEMENT_WARN) {
+      warn(`${basePath}.steps`, `element "${id}" carries ${count} animations (> ${ANIM_PER_ELEMENT_WARN}) — consider trimming`);
     }
   }
 }
@@ -486,7 +522,8 @@ function checkChartMagnitude(e: Record<string, unknown>, p: string, warn: Sink["
   walk(option, "");
 }
 
-function validateAction(a: unknown, p: string, elIds: Set<string>, err: Sink["err"]): void {
+function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink): void {
+  const { err, warn } = sink;
   if (a === null || typeof a !== "object" || Array.isArray(a)) {
     err(p, "action must be an object");
     return;
@@ -502,12 +539,75 @@ function validateAction(a: unknown, p: string, elIds: Set<string>, err: Sink["er
   if (act.delayMs !== undefined && (!isFiniteNumber(act.delayMs) || act.delayMs < 0)) {
     err(`${p}.delayMs`, "must be a non-negative finite number");
   }
+  if (act.easing !== undefined && !isLegalEasing(act.easing)) {
+    err(`${p}.easing`, `easing must be linear | ease | ease-in | ease-out | ease-in-out | cubic-bezier(a,b,c,d), got ${JSON.stringify(act.easing)}`);
+  }
+  if (act.paragraph !== undefined) {
+    if (!Number.isInteger(act.paragraph) || (act.paragraph as unknown as number) < 0) {
+      err(`${p}.paragraph`, "paragraph must be a non-negative integer (per-paragraph animation index)");
+    }
+  }
+
+  // Effect vocabulary (no-downgrade): a PRESENT effect must be known and
+  // family-consistent (entrance→fadeIn, exit→fadeOut, emphasis/path→move);
+  // unknown effects are rejected, never auto-replaced. An ABSENT effect keeps
+  // the v0.1.0 primitive semantics (fadeIn→fade, fadeOut→fadeOut,
+  // move→raw dx/dy translate) — additive compatibility with pre-v0.3.0 files.
+  const isLeaf = act.type === "fadeIn" || act.type === "fadeOut" || act.type === "move";
+  if (isLeaf) {
+    if (act.effect !== undefined) {
+      if (typeof act.effect !== "string" || act.effect.length === 0) {
+        err(`${p}.effect`, `${act.type} action effect must be a non-empty vocabulary name`);
+      } else {
+        const spec = EFFECT_BY_NAME.get(act.effect);
+        if (!spec) {
+          err(`${p}.effect`, `unknown effect "${act.effect}" — must be one of the PPTX-safe vocabulary (see src/anim/effects.ts); unknown effects are rejected, not approximated`);
+        } else {
+          const familyOk =
+            (spec.presetClass === "entr" && act.type === "fadeIn") ||
+            (spec.presetClass === "exit" && act.type === "fadeOut") ||
+            ((spec.presetClass === "emph" || spec.presetClass === "path") && act.type === "move");
+          if (!familyOk) {
+            err(`${p}.type`, `effect "${act.effect}" (${spec.presetClass}) must be authored with type "${spec.actionType}", got "${act.type}"`);
+          }
+          if (spec.directions) {
+            if (typeof act.direction !== "string" || !spec.directions.includes(act.direction as never)) {
+              err(`${p}.direction`, `effect "${act.effect}" requires direction ∈ [${spec.directions.join(" | ")}], got ${JSON.stringify(act.direction)}`);
+            }
+          } else if (act.direction !== undefined) {
+            err(`${p}.direction`, `effect "${act.effect}" takes no direction, got ${JSON.stringify(act.direction)}`);
+          }
+          if (spec.needsPath) {
+            const path = (act as { path?: unknown }).path;
+            const pts = Array.isArray(path) ? path : [];
+            const okPts =
+              pts.length >= 2 &&
+              pts.every((pt) => {
+                if (pt === null || typeof pt !== "object") return false;
+                const o = pt as { x?: unknown; y?: unknown };
+                return isFiniteNumber(o.x) && isFiniteNumber(o.y) && (o.x as number) >= 0 && (o.x as number) <= 1 && (o.y as number) >= 0 && (o.y as number) <= 1;
+              });
+            if (!okPts) {
+              err(`${p}.path`, `effect "${act.effect}" requires path: at least 2 points [{x, y}] with relative slide coordinates in 0.0–1.0`);
+            }
+          }
+          if (WEB_ONLY_EFFECTS.has(act.effect)) {
+            warn(`${p}.effect`, `effect "${act.effect}" is exportBehavior: web-only — it will be dropped on PPTX export (declared loss)`);
+          }
+        }
+      }
+    } else if (act.direction !== undefined) {
+      err(`${p}.direction`, "direction requires an effect from the vocabulary (raw primitives take no direction)");
+    }
+  } else if (act.effect !== undefined) {
+    err(`${p}.effect`, `action type "${act.type}" takes no effect field`);
+  }
   if (act.type === "parallel" || act.type === "sequence") {
     if (!Array.isArray(act.actions)) {
       err(`${p}.actions`, `${act.type} requires an actions array`);
       return;
     }
-    act.actions.forEach((child, n) => validateAction(child, `${p}.actions[${n}]`, elIds, err));
+    act.actions.forEach((child, n) => validateAction(child, `${p}.actions[${n}]`, elIds, sink));
     return;
   }
   if (act.type === "fadeIn" || act.type === "fadeOut" || act.type === "move") {

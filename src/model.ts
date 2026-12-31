@@ -195,7 +195,8 @@ export interface ActionBase {
   kind?: "entrance" | "emphasis" | "exit" | "path";
   effect?: string;
   direction?: string;
-  paragraph?: string;
+  /** Per-paragraph animation index (PowerPoint 按段落); validated, not yet UI-editable. */
+  paragraph?: number;
   durationMs?: number;
   delayMs?: number;
   easing?: string;
@@ -453,6 +454,128 @@ export function newSlide(
 
 export function newAction(partial: PpjsAction): PpjsAction {
   return partial;
+}
+
+// ---------------------------------------------------------------------------
+// Animation cascade (v0.3.0): deleting an element must cascade-delete its
+// animations at WRITE time — orphan animation filtering at read time is
+// forbidden (lint contract). Orphan animation in a file → `spctl validate`
+// reports an error with a precise path.
+// ---------------------------------------------------------------------------
+
+/** Remove every action targeting `elementId` (recursively through groups). */
+function pruneActions(actions: PpjsAction[], elementId: string): PpjsAction[] {
+  const out: PpjsAction[] = [];
+  for (const a of actions) {
+    if (a.type === "parallel" || a.type === "sequence") {
+      const children = pruneActions(a.actions, elementId);
+      if (children.length === 0) continue; // empty group dies with its targets
+      out.push({ ...a, actions: children });
+      continue;
+    }
+    if (Array.isArray(a.targetShapeIds) && a.targetShapeIds.includes(elementId)) {
+      if (a.targetShapeIds.length > 1) {
+        out.push({ ...a, targetShapeIds: a.targetShapeIds.filter((t) => t !== elementId) });
+      }
+      continue; // single-target action dies with the element
+    }
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * Cascade-clean a slide's animation data after an element was deleted:
+ * removes its actions, drops empty steps, reindexes `order` 0..n-1.
+ * Mutates the given slide. Returns true if anything changed.
+ */
+export function cascadeRemoveElementAnimations(slide: Slide, elementId: string): boolean {
+  if (!slide.steps || slide.steps.length === 0) return false;
+  let changed = false;
+  const next: Step[] = [];
+  for (const st of slide.steps) {
+    const actions = pruneActions(st.actions ?? [], elementId);
+    if (actions.length !== (st.actions ?? []).length) changed = true;
+    if (actions.length > 0) next.push({ ...st, actions });
+    else changed = true; // empty step dropped
+  }
+  if (!changed) return false;
+  next.forEach((st, i) => (st.order = i));
+  slide.steps = next;
+  return true;
+}
+
+/** Reindex a slide's step orders to 0..n-1 (after delete / reorder). */
+export function reindexSteps(slide: Slide): void {
+  if (!slide.steps) return;
+  slide.steps.forEach((st, i) => (st.order = i));
+}
+
+/**
+ * Semantic animation presets (kernel-level; the UI picks intent, the kernel
+ * expands a legal step sequence). Applied to one slide, replacing its steps.
+ */
+export type AnimationPreset = "sequential-fade" | "title-then-content" | "none";
+
+export function applyAnimationPreset(doc: PpjsDoc, slide: Slide, preset: AnimationPreset): void {
+  if (preset === "none") {
+    slide.steps = [];
+    return;
+  }
+  const els = slide.elements;
+  if (els.length === 0) {
+    slide.steps = [];
+    return;
+  }
+  const mkStep = (order: number, trigger: Trigger["type"], action: PpjsAction): Step => ({
+    id: mintId(doc, "step", slide),
+    order,
+    trigger: { type: trigger },
+    actions: [action],
+  });
+  const steps: Step[] = [];
+  if (preset === "sequential-fade") {
+    els.forEach((el, i) => {
+      steps.push(
+        mkStep(i, i === 0 ? "onClick" : "afterPrevious", {
+          type: "fadeIn",
+          kind: "entrance",
+          effect: "fade",
+          targetShapeIds: [String(el.id)],
+          durationMs: 500,
+          easing: "ease-out",
+        }),
+      );
+    });
+  } else {
+    // title-then-content: first title-ish element on click, the rest chained.
+    const title = els.find((e) => e.type === "text") ?? els[0];
+    const rest = els.filter((e) => e.id !== title.id);
+    steps.push(
+      mkStep(0, "onClick", {
+        type: "fadeIn",
+        kind: "entrance",
+        effect: "fade",
+        targetShapeIds: [String(title.id)],
+        durationMs: 500,
+        easing: "ease-out",
+      }),
+    );
+    rest.forEach((el, i) => {
+      steps.push(
+        mkStep(i + 1, "afterPrevious", {
+          type: "fadeIn",
+          kind: "entrance",
+          effect: "fade",
+          targetShapeIds: [String(el.id)],
+          durationMs: 400,
+          delayMs: 120 * i,
+          easing: "ease-out",
+        }),
+      );
+    });
+  }
+  slide.steps = steps;
 }
 
 // ---------------------------------------------------------------------------
