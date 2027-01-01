@@ -686,6 +686,40 @@ body {
   color: var(--sp-gray-1);
 }
 
+/* v0.5.5 · WYSIWYG direct selection visual (PowerPoint-style round handles +
+   top rotation handle). SlideKit's bundled Moveable already creates 8
+   direction controls + 1 rotation control, but slidekit.css forces square
+   2px-radius white dots; we only restyle Moveable's own `moveable-` nodes.
+   Prefix discipline: `moveable-` is NEVER applied to target elements. */
+.slidekit .moveable-control {
+  border-radius: 50% !important;
+  background: #fff !important;
+  border: 2px solid var(--sp-accent-solid) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  box-sizing: border-box;
+}
+
+.slidekit .moveable-rotation-control {
+  border-radius: 50% !important;
+  background: var(--sp-accent-solid) !important;
+  border: 2px solid #fff !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.slidekit .moveable-line.moveable-direction {
+  background: var(--sp-accent-solid) !important;
+}
+
+.slidekit .moveable-line.moveable-rotation-line {
+  border-top-color: var(--sp-accent-solid) !important;
+}
+
+/* Keep the bounding box clearly legible at 4K fit zoom (0.278x) without
+   touching the element DOM or the exported document. */
+.slidekit .moveable-control-box {
+  --moveable-color: var(--sp-accent-solid);
+}
+
 .slidekit .sk-import-overlay {
   background: color-mix(in srgb, var(--sp-bg) 80%, transparent);
 }
