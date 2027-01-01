@@ -44,6 +44,8 @@ export interface MotionTokens {
   fast?: number;
   normal?: number;
   slow?: number;
+  /** Per-child stagger delay for recipes/expansions (v0.4.0). */
+  stagger?: number;
   [key: string]: unknown;
 }
 
@@ -181,11 +183,31 @@ export interface Trigger {
   [key: string]: unknown;
 }
 
+/**
+ * Pure-data condition expression (v0.4.0, json-only). No functions, no
+ * executable code — evaluated by the kernel against {facts, seed, key}, so
+ * the same doc + seed always yields the same schedule (motionary
+ * resolveRandom discipline: order-independent, hash-of-path seeded).
+ */
+export type CondExpr =
+  | { op: "eq" | "ne" | "gt" | "gte" | "lt" | "lte"; key: string; value: boolean | number | string }
+  | { op: "exists"; key: string }
+  | { op: "random"; p: number }
+  | { op: "all" | "any"; of: CondExpr[] }
+  | { op: "not"; of: CondExpr };
+
+/** Max nesting depth of a condition expression (lint error beyond this). */
+export const MAX_COND_DEPTH = 8;
+/** Max nesting depth of parallel/sequence group nodes (validate error). */
+export const MAX_GROUP_DEPTH = 8;
+
 export interface Step {
   id: string;
   order: number;
   trigger: Trigger;
   actions: PpjsAction[];
+  /** Pure-data condition; false at schedule time ⇒ the whole step is skipped. (json-only) */
+  when?: CondExpr;
   [key: string]: unknown;
 }
 
@@ -197,9 +219,13 @@ export interface ActionBase {
   direction?: string;
   /** Per-paragraph animation index (PowerPoint 按段落); validated, not yet UI-editable. */
   paragraph?: number;
-  durationMs?: number;
-  delayMs?: number;
+  /** Duration in ms, or a motion-token reference like "motion.fast" (v0.4.0). */
+  durationMs?: number | string;
+  /** Delay in ms, or a motion-token reference like "motion.stagger" (v0.4.0). */
+  delayMs?: number | string;
   easing?: string;
+  /** Pure-data condition; false at schedule time ⇒ node skipped. (json-only) */
+  when?: CondExpr;
   [key: string]: unknown;
 }
 
@@ -217,11 +243,21 @@ export interface MoveAction extends ActionBase {
 export interface WaitAction extends ActionBase {
   type: "wait";
 }
-export interface ParallelAction extends ActionBase {
+export interface GroupActionBase extends ActionBase {
+  /** Stable node id (unique within the slide). (v0.4.0) */
+  id?: string;
+  /**
+   * Group-level trigger (json-only — PowerPoint has no group triggers).
+   * Absent ⇒ the group inherits its step's click-group semantics.
+   */
+  trigger?: Trigger;
+}
+
+export interface ParallelAction extends GroupActionBase {
   type: "parallel";
   actions: PpjsAction[];
 }
-export interface SequenceAction extends ActionBase {
+export interface SequenceAction extends GroupActionBase {
   type: "sequence";
   actions: PpjsAction[];
 }
@@ -257,6 +293,10 @@ export interface PpjsDoc {
   assets?: Record<string, string>;
   fonts?: FontDecl[];
   motionTokens?: MotionTokens;
+  /** Deck-level animation facts consumed by `when` conditions (v0.4.0, json-only). */
+  motionFacts?: Record<string, boolean | number | string>;
+  /** Seed for seeded condition evaluation (default 1; motionary discipline). */
+  motionSeed?: number;
   slides: Slide[];
   [key: string]: unknown;
 }

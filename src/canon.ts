@@ -66,6 +66,8 @@ function isDefaultValue(key: string, v: unknown, owner: Record<string, unknown>)
   }
   // Nested presentation defaults (owner.type is undefined on style/cell objects):
   // "zebra" only exists on table style, "bold" only on table cells.
+  // v0.4.0 motion layer: an empty facts map is the default (absent = {}).
+  if (key === "motionFacts" && typeof v === "object" && v !== null && Object.keys(v).length === 0) return true;
   if (key === "zebra" && v === DEFAULTS.tableZebra) return true;
   if (key === "bold" && v === false) return true;
   return false;

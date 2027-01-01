@@ -12,6 +12,9 @@ import {
   ELEMENT_TYPES,
   isFiniteNumber,
   scaleOf,
+  MAX_COND_DEPTH,
+  MAX_GROUP_DEPTH,
+  type MotionTokens,
   type PpjsElement,
   type PpjsAction,
   type Slide,
@@ -19,6 +22,7 @@ import {
 } from "./model";
 import { EFFECTS } from "./anim/effects";
 import { isLegalEasing } from "./anim/easings";
+import { isTokenRef, tokenMissing } from "./anim/conditions";
 
 export type Severity = "error" | "warning";
 
@@ -38,6 +42,9 @@ const EFFECT_BY_NAME = new Map(EFFECTS.map((s) => [s.effect, s]));
 const WEB_ONLY_EFFECTS = new Set(EFFECTS.filter((s) => s.exportBehavior === "web-only").map((s) => s.effect));
 /** Lint threshold: animations attached to a single element before warning. */
 const ANIM_PER_ELEMENT_WARN = 8;
+/** Hard cap: more than this many animations on one element is a schema error. */
+const ANIM_PER_ELEMENT_ERR = 32;
+const TRANSITION_TYPES = new Set(["none", "fade", "morph"]);
 
 // 4K-magnitude floors (at scale = 1, i.e. height 2160), from docs/format.md.
 const FONT_FLOOR_TITLE = 84;
@@ -64,6 +71,35 @@ export function validateDoc(doc: unknown): Issue[] {
   }
   if (typeof d.docId !== "string" || d.docId.length === 0) {
     err("docId", "docId is required (minted at creation, never regenerated)");
+  }
+
+  // --- motion layer (v0.4.0, all optional / additive) ---
+  const tokens = d.motionTokens as MotionTokens | undefined;
+  if (tokens !== undefined) {
+    if (tokens === null || typeof tokens !== "object" || Array.isArray(tokens)) {
+      err("motionTokens", "motionTokens must be an object of named non-negative ms values");
+    } else {
+      for (const [k, v] of Object.entries(tokens)) {
+        if (!isFiniteNumber(v) || (v as number) < 0) {
+          err(`motionTokens.${k}`, "token values must be non-negative finite numbers (ms)");
+        }
+      }
+    }
+  }
+  const facts = d.motionFacts as Record<string, unknown> | undefined;
+  if (facts !== undefined) {
+    if (facts === null || typeof facts !== "object" || Array.isArray(facts)) {
+      err("motionFacts", "motionFacts must be an object (boolean | number | string values)");
+    } else {
+      for (const [k, v] of Object.entries(facts)) {
+        if (typeof v !== "boolean" && !isFiniteNumber(v) && typeof v !== "string") {
+          err(`motionFacts.${k}`, "fact values must be boolean | number | string (pure data, no functions)");
+        }
+      }
+    }
+  }
+  if (d.motionSeed !== undefined && (!isFiniteNumber(d.motionSeed) || !Number.isInteger(d.motionSeed) || (d.motionSeed as number) < 0)) {
+    err("motionSeed", "motionSeed must be a non-negative integer (seeded, reproducible condition evaluation)");
   }
 
   // --- ratio / size ---
@@ -241,7 +277,14 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
     }
   });
 
+  // --- transition (v0.4.0 adds "morph": derived from stable element ids) ---
+  const tr = slide.transition as { type?: unknown } | undefined;
+  if (tr !== undefined && tr !== null && typeof tr === "object" && typeof tr.type === "string" && !TRANSITION_TYPES.has(tr.type)) {
+    warn(`${basePath}.transition.type`, `unknown transition type ${JSON.stringify(tr.type)} — known: none | fade | morph`);
+  }
+
   // --- steps ---
+  const tokens = (doc as { motionTokens?: MotionTokens }).motionTokens;
   if (slide.steps !== undefined && !Array.isArray(slide.steps)) {
     err(`${basePath}.steps`, "steps must be an array");
     return;
@@ -271,8 +314,12 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
       err(`${p}.actions`, "step actions must be an array");
       return;
     }
+    if (step.when !== undefined) {
+      validateCond(step.when as unknown, `${p}.when`, sink, 0);
+    }
+    const groupIds = new Set<string>();
     step.actions.forEach((a, m) => {
-      validateAction(a, `${p}.actions[${m}]`, elIds, sink);
+      validateAction(a, `${p}.actions[${m}]`, elIds, sink, { tokens, groupIds, depth: 0 });
     });
   });
 
@@ -310,7 +357,11 @@ function validateSlide(s: unknown, basePath: string, sink: Sink, slideIds: Set<s
   }
   for (const [id, count] of perElement) {
     if (count > ANIM_PER_ELEMENT_WARN) {
-      warn(`${basePath}.steps`, `element "${id}" carries ${count} animations (> ${ANIM_PER_ELEMENT_WARN}) — consider trimming`);
+      if (count > ANIM_PER_ELEMENT_ERR) {
+        err(`${basePath}.steps`, `element "${id}" carries ${count} animations (> ${ANIM_PER_ELEMENT_ERR} hard cap) — split into groups`);
+      } else {
+        warn(`${basePath}.steps`, `element "${id}" carries ${count} animations (> ${ANIM_PER_ELEMENT_WARN}) — consider trimming`);
+      }
     }
   }
 }
@@ -522,7 +573,14 @@ function checkChartMagnitude(e: Record<string, unknown>, p: string, warn: Sink["
   walk(option, "");
 }
 
-function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink): void {
+/** Per-action validation context: deck tokens, group-id uniqueness, depth. */
+interface ActionCtx {
+  tokens: MotionTokens | undefined;
+  groupIds: Set<string>;
+  depth: number;
+}
+
+function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink, ctx: ActionCtx): void {
   const { err, warn } = sink;
   if (a === null || typeof a !== "object" || Array.isArray(a)) {
     err(p, "action must be an object");
@@ -533,11 +591,44 @@ function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink): 
     err(`${p}.type`, `action type must be one of fadeIn | fadeOut | move | wait | parallel | sequence, got ${JSON.stringify(act.type)}`);
     return;
   }
-  if (act.durationMs !== undefined && (!isFiniteNumber(act.durationMs) || act.durationMs < 0)) {
-    err(`${p}.durationMs`, "must be a non-negative finite number");
+  // number ⇒ must be non-negative; "motion.x" ⇒ must be defined in deck tokens.
+  const badTiming = (v: unknown): boolean =>
+    v !== undefined && (isFiniteNumber(v) ? (v as number) < 0 : !isTokenRef(v));
+  if (badTiming(act.durationMs)) {
+    err(`${p}.durationMs`, "must be a non-negative finite number or a motion-token reference like \"motion.fast\"");
+  } else if (tokenMissing(act.durationMs, ctx.tokens)) {
+    err(`${p}.durationMs`, `motion-token reference "${act.durationMs}" is not defined in deck motionTokens (v0.4.0: one place to change the whole deck)`);
   }
-  if (act.delayMs !== undefined && (!isFiniteNumber(act.delayMs) || act.delayMs < 0)) {
-    err(`${p}.delayMs`, "must be a non-negative finite number");
+  if (badTiming(act.delayMs)) {
+    err(`${p}.delayMs`, "must be a non-negative finite number or a motion-token reference like \"motion.stagger\"");
+  } else if (tokenMissing(act.delayMs, ctx.tokens)) {
+    err(`${p}.delayMs`, `motion-token reference "${act.delayMs}" is not defined in deck motionTokens`);
+  }
+  if (act.when !== undefined) {
+    validateCond(act.when as unknown, `${p}.when`, sink, ctx.depth);
+  }
+  const isGroup = act.type === "parallel" || act.type === "sequence";
+  if (isGroup) {
+    if (ctx.depth + 1 > MAX_GROUP_DEPTH) {
+      err(`${p}`, `group nesting deeper than ${MAX_GROUP_DEPTH} (flatten the tree — deep nesting is unreadable in the pane)`);
+    }
+    if (act.id !== undefined) {
+      if (typeof act.id !== "string" || act.id.length === 0) {
+        err(`${p}.id`, "group node id must be a non-empty string (stable node identity)");
+      } else if (ctx.groupIds.has(act.id)) {
+        err(`${p}.id`, `duplicate group node id "${act.id}" within the step`);
+      } else {
+        ctx.groupIds.add(act.id);
+      }
+    }
+    if (act.trigger !== undefined) {
+      const tr = act.trigger as { type?: unknown };
+      if (tr === null || typeof tr !== "object" || Array.isArray(tr)) {
+        err(`${p}.trigger`, "group trigger must be an object {type}");
+      } else if (!TRIGGER_TYPES.has(tr.type as string)) {
+        err(`${p}.trigger.type`, `group trigger type must be onClick | withPrevious | afterPrevious, got ${JSON.stringify(tr.type)}`);
+      }
+    }
   }
   if (act.easing !== undefined && !isLegalEasing(act.easing)) {
     err(`${p}.easing`, `easing must be linear | ease | ease-in | ease-out | ease-in-out | cubic-bezier(a,b,c,d), got ${JSON.stringify(act.easing)}`);
@@ -607,7 +698,7 @@ function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink): 
       err(`${p}.actions`, `${act.type} requires an actions array`);
       return;
     }
-    act.actions.forEach((child, n) => validateAction(child, `${p}.actions[${n}]`, elIds, sink));
+    act.actions.forEach((child, n) => validateAction(child, `${p}.actions[${n}]`, elIds, sink, { tokens: ctx.tokens, groupIds: ctx.groupIds, depth: ctx.depth + 1 }));
     return;
   }
   if (act.type === "fadeIn" || act.type === "fadeOut" || act.type === "move") {
@@ -620,5 +711,67 @@ function validateAction(a: unknown, p: string, elIds: Set<string>, sink: Sink): 
         err(`${p}.targetShapeIds[${n}]`, `target element id "${tid}" does not exist in this slide`);
       }
     });
+  }
+}
+
+/**
+ * Validate a pure-data condition expression (v0.4.0). No functions and no
+ * executable code are expressible — the union is closed and every leaf is
+ * plain data, so evaluation is reproducible given {facts, seed, key}.
+ */
+function validateCond(c: unknown, p: string, sink: Sink, depth: number): void {
+  const { err } = sink;
+  if (depth > MAX_COND_DEPTH) {
+    err(p, `condition nesting deeper than ${MAX_COND_DEPTH}`);
+    return;
+  }
+  if (c === null || typeof c !== "object" || Array.isArray(c)) {
+    err(p, "condition must be an object (pure-data expression, no functions)");
+    return;
+  }
+  const e = c as { op?: unknown; key?: unknown; value?: unknown; p?: unknown; of?: unknown };
+  switch (e.op) {
+    case "eq":
+    case "ne":
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte": {
+      if (typeof e.key !== "string" || e.key.length === 0) err(`${p}.key`, "comparison needs a non-empty fact key");
+      const v = e.value;
+      if (typeof v !== "boolean" && !isFiniteNumber(v) && typeof v !== "string") {
+        err(`${p}.value`, "comparison value must be boolean | number | string");
+      }
+      break;
+    }
+    case "exists": {
+      if (typeof e.key !== "string" || e.key.length === 0) err(`${p}.key`, "exists needs a non-empty fact key");
+      break;
+    }
+    case "random": {
+      if (!isFiniteNumber(e.p) || (e.p as number) <= 0 || (e.p as number) > 1) {
+        err(`${p}.p`, "random needs p in (0, 1] — evaluated with the doc motionSeed, reproducible per node path");
+      }
+      break;
+    }
+    case "all":
+    case "any": {
+      if (!Array.isArray(e.of) || e.of.length === 0) {
+        err(`${p}.of`, `${e.op} needs a non-empty of array`);
+        break;
+      }
+      e.of.forEach((sub: unknown, i: number) => validateCond(sub, `${p}.of[${i}]`, sink, depth + 1));
+      break;
+    }
+    case "not": {
+      if (e.of === undefined) {
+        err(`${p}.of`, "not needs an of expression");
+        break;
+      }
+      validateCond(e.of, `${p}.of`, sink, depth + 1);
+      break;
+    }
+    default:
+      err(`${p}.op`, `unknown condition op ${JSON.stringify(e.op)} — must be eq | ne | gt | gte | lt | lte | exists | random | all | any | not`);
   }
 }

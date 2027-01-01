@@ -1,0 +1,244 @@
+{
+  "format": "spower/slides",
+  "version": 1,
+  "docId": "ppjs-bad-unknown-token-1",
+  "title": "动画三触发",
+  "ratio": "16:9",
+  "size": {
+    "width": 3840,
+    "height": 2160
+  },
+  "theme": {
+    "background": "#101418",
+    "color": "#F2F0EA",
+    "accent": "#FF9E8A",
+    "fontFamily": "DengXian, SimSun, sans-serif"
+  },
+  "meta": {
+    "author": "",
+    "company": "",
+    "subject": "",
+    "event": ""
+  },
+  "assets": {},
+  "fonts": [],
+  "motionTokens": {
+    "fast": 300
+  },
+  "slides": [
+    {
+      "id": "s1",
+      "name": "三种触发",
+      "background": "#101418",
+      "notes": "",
+      "elements": [
+        {
+          "id": "title",
+          "type": "text",
+          "x": 288,
+          "y": 720,
+          "w": 3264,
+          "h": 400,
+          "html": "标题先行",
+          "fontSize": 252,
+          "fontWeight": 800,
+          "color": "#F2F0EA"
+        },
+        {
+          "id": "subtitle",
+          "type": "text",
+          "x": 288,
+          "y": 1240,
+          "w": 3264,
+          "h": 200,
+          "html": "副标题随后",
+          "fontSize": 84,
+          "color": "#F2F0EA"
+        },
+        {
+          "id": "box1",
+          "type": "shape",
+          "x": 288,
+          "y": 1560,
+          "w": 800,
+          "h": 400,
+          "shape": "rect",
+          "fill": "#FF9E8A",
+          "stroke": "#000000",
+          "strokeWidth": 0
+        },
+        {
+          "id": "box2",
+          "type": "shape",
+          "x": 1200,
+          "y": 1560,
+          "w": 800,
+          "h": 400,
+          "shape": "rect",
+          "fill": "#56B4B0",
+          "stroke": "#000000",
+          "strokeWidth": 0
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-1",
+          "order": 0,
+          "trigger": {
+            "type": "onClick"
+          },
+          "actions": [
+            {
+              "type": "fadeIn",
+              "kind": "entrance",
+              "targetShapeIds": [
+                "title"
+              ],
+              "effect": "fade",
+              "durationMs": "motion.nope",
+              "easing": "ease-out"
+            }
+          ]
+        },
+        {
+          "id": "step-2",
+          "order": 1,
+          "trigger": {
+            "type": "withPrevious"
+          },
+          "actions": [
+            {
+              "type": "fadeIn",
+              "kind": "entrance",
+              "targetShapeIds": [
+                "subtitle"
+              ],
+              "effect": "flyIn",
+              "direction": "bottom",
+              "durationMs": 500,
+              "delayMs": 200,
+              "easing": "ease-out"
+            }
+          ]
+        },
+        {
+          "id": "step-3",
+          "order": 2,
+          "trigger": {
+            "type": "afterPrevious"
+          },
+          "actions": [
+            {
+              "type": "fadeIn",
+              "kind": "entrance",
+              "targetShapeIds": [
+                "box1"
+              ],
+              "effect": "zoomIn",
+              "durationMs": 400,
+              "easing": "ease-out"
+            },
+            {
+              "type": "move",
+              "kind": "emphasis",
+              "targetShapeIds": [
+                "box2"
+              ],
+              "effect": "pulse",
+              "durationMs": 500,
+              "delayMs": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "name": "路径与退场",
+      "background": "#101418",
+      "notes": "",
+      "elements": [
+        {
+          "id": "dot",
+          "type": "shape",
+          "x": 400,
+          "y": 800,
+          "w": 200,
+          "h": 200,
+          "shape": "ellipse",
+          "fill": "#F2C14E",
+          "stroke": "#000000",
+          "strokeWidth": 0
+        },
+        {
+          "id": "bye",
+          "type": "text",
+          "x": 288,
+          "y": 1200,
+          "w": 2000,
+          "h": 160,
+          "html": "再见",
+          "fontSize": 84,
+          "color": "#F2F0EA"
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationMs": 500,
+        "easing": "ease-out"
+      },
+      "steps": [
+        {
+          "id": "step-1",
+          "order": 0,
+          "trigger": {
+            "type": "onClick"
+          },
+          "actions": [
+            {
+              "type": "move",
+              "kind": "path",
+              "targetShapeIds": [
+                "dot"
+              ],
+              "effect": "motionPath",
+              "durationMs": 1000,
+              "path": [
+                {
+                  "x": 0.1,
+                  "y": 0.37
+                },
+                {
+                  "x": 0.5,
+                  "y": 0.6
+                },
+                {
+                  "x": 0.85,
+                  "y": 0.37
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "step-2",
+          "order": 1,
+          "trigger": {
+            "type": "onClick"
+          },
+          "actions": [
+            {
+              "type": "fadeOut",
+              "kind": "exit",
+              "targetShapeIds": [
+                "bye"
+              ],
+              "effect": "fadeOut",
+              "durationMs": 400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
