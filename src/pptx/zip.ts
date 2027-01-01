@@ -61,19 +61,19 @@ export function readZip(buf: Buffer): ZipEntries {
   return out;
 }
 
-export function writeZip(entries: ZipEntries): Buffer {
+export function writeZip(entries: ZipEntries, method: 0 | 8 = 8): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const [rawName, data] of entries) {
     const name = Buffer.from(rawName.replace(/\\/g, "/"), "utf8");
-    const comp = deflateRawSync(data, { level: 6 });
+    const comp = method === 0 ? Buffer.from(data) : deflateRawSync(data, { level: 6 });
     const crc = crc32(data);
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(0x04034b50, 0);
     lh.writeUInt16LE(20, 4);
     lh.writeUInt16LE(0x0800, 6); // UTF-8 flag
-    lh.writeUInt16LE(8, 8); // deflate
+    lh.writeUInt16LE(method, 8);
     lh.writeUInt16LE(0, 10);
     lh.writeUInt16LE(0, 12);
     lh.writeUInt32LE(crc, 14);
@@ -88,7 +88,7 @@ export function writeZip(entries: ZipEntries): Buffer {
     ch.writeUInt16LE(20, 4);
     ch.writeUInt16LE(20, 6);
     ch.writeUInt16LE(0x0800, 8);
-    ch.writeUInt16LE(8, 10);
+    ch.writeUInt16LE(method, 10);
     ch.writeUInt16LE(0, 12);
     ch.writeUInt16LE(0, 14);
     ch.writeUInt32LE(crc, 16);

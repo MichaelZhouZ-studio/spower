@@ -11,6 +11,7 @@ import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../ada
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
 import { Inspector } from "./Inspector";
 import { BasicFeaturesPanel } from "./BasicFeaturesPanel";
+import { exportPptxInBrowser, importPptxInBrowser } from "./pptxBrowser";
 import type { DeckApi } from "./basicCommands";
 import { AnimationPane } from "./AnimationPane";
 import { AnimHistory, animCascadeElement, animStateFromDoc, mergeStepsIntoDoc } from "./animStore";
@@ -868,6 +869,21 @@ export function App() {
       () => setStatus("复制失败，请手动选择命令"),
     );
   };
+  // v0.7.0 F55/F56: real browser PPTX import/export using the same OOXML core as CLI.
+  const onImportPptx = (file: File) => {
+    void importPptxInBrowser(file).then(
+      (doc) => { loadPpjsIntoEditor(doc, `已导入 PPTX：${file.name}`); registerPromptsFromDeck(); },
+      (e) => setStatus(`PPTX 导入失败：${(e as Error).message}`),
+    );
+  };
+  const onExportPptx = () => {
+    try {
+      const doc = deckToMergedDoc();
+      if (!doc) return setStatus("PPTX 导出失败：当前无文稿");
+      const name = exportPptxInBrowser(doc, `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.pptx`);
+      setStatus(`已导出 PPTX：${name}`);
+    } catch (e) { setStatus(`PPTX 导出失败：${(e as Error).message}`); }
+  };
   const deckApiRef = useRef<DeckApi | null>(null);
   if (!deckApiRef.current) {
     deckApiRef.current = {
@@ -1141,6 +1157,8 @@ export function App() {
           onSaveAs={onSaveAs}
           onOpenRecent={(p) => void openPath(p)}
           onCopy={onCopy}
+          onImportPptx={onImportPptx}
+          onExportPptx={onExportPptx}
           distributionUpdate={isEmbeddedHtmlMode() ? <DistUpdatePanel /> : undefined}
         />
       )}

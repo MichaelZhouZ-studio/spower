@@ -118,7 +118,7 @@ const SLIDE_LAYOUT_XML = xmlDecl +
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
 
 /** Build a minimal, PowerPoint-openable .pptx from .ppjs. */
-export function ppjsToPptx(doc: PpjsDoc, extraLedger?: FidelityLedger): PptxExportResult {
+export function ppjsToPptx(doc: PpjsDoc, extraLedger?: FidelityLedger, zipMethod: 0 | 8 = 8): PptxExportResult {
   // no-downgrade: never accept unknown effects; validateDoc is the gate.
   const ledger = extraLedger ?? new FidelityLedger();
   const warnings: string[] = [];
@@ -448,7 +448,7 @@ export function ppjsToPptx(doc: PpjsDoc, extraLedger?: FidelityLedger): PptxExpo
     `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="${RAW_CUSTOM_PROPERTY}">` +
     `<vt:lpwstr>${Buffer.from(JSON.stringify(ledger.toRawBlock()), "utf8").toString("base64")}</vt:lpwstr></property></Properties>`, "utf8"));
 
-  return { pptx: writeZip(entries), ledger: ledger.list(), raw: ledger.toRawBlock(), warnings };
+  return { pptx: writeZip(entries, zipMethod), ledger: ledger.list(), raw: ledger.toRawBlock(), warnings };
 }
 
 // ---------------- import ----------------------------------------------------

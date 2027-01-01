@@ -77,7 +77,8 @@ writeFileSync("tests/fixtures/v070-basic.ppjs", serializeCanon(doc), "utf8");
 // --- Column 1: editor entry points (shipped source, no placeholders) ---
 const uiSources = ["src/app/BasicFeaturesPanel.tsx", "src/app/Ribbon.tsx", "src/app/App.tsx",
   "src/app/basicCommands.ts", "src/app/presentController.ts", "src/app/exportBrowser.ts",
-  "src/export/staticSlide.ts"].map((p) => readFileSync(p, "utf8")).join("\n");
+  "src/app/pptxBrowser.ts", "src/app/Backstage.tsx", "src/export/staticSlide.ts"]
+  .map((p) => readFileSync(p, "utf8")).join("\n");
 const uiChecks: Array<[string, RegExp]> = [
   ["F03 背景色/图/渐变", /本页渐变背景已应用/],
   ["F05 主题色与字体", /主题字体已更新/],
@@ -102,6 +103,8 @@ const uiChecks: Array<[string, RegExp]> = [
   ["F42/F43 音视频插入", /已插入\$\{kind === "audio" \? "音频" : "视频"\}/],
   ["F47 演讲者备注", /备注已更新/],
   ["F50 定时换页与循环", /循环放映已更新/],
+  ["F55 导入 PPTX", /onImportPptx|importPptxInBrowser/],
+  ["F56 导出 PPTX", /onExportPptx|exportPptxInBrowser/],
   ["F61 讲义与备注页", /openHandoutExport|openNotesPagesExport/],
   ["F64 JPEG 导出", /exportSlideJpeg|image\/jpeg/],
 ];

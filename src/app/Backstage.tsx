@@ -20,6 +20,9 @@ export interface BackstageProps {
   onSaveAs: () => void;
   onOpenRecent: (path: string) => void;
   onCopy: (text: string) => void;
+  /** v0.7.0 F55/F56: real in-editor PPTX import/export through the OOXML bridge. */
+  onImportPptx?: (file: File) => void;
+  onExportPptx?: () => void;
 }
 
 type Page = "home" | "new" | "open" | "save" | "saveas" | "recent" | "export" | "about";
@@ -38,6 +41,7 @@ const NAV: Array<{ id: Page; label: string }> = [
 export function Backstage({
   version, capsDesktop, recent, exportCommand, updateBadge, distributionUpdate,
   onClose, onNew, onOpen, onSave, onSaveAs, onOpenRecent, onCopy,
+  onImportPptx, onExportPptx,
 }: BackstageProps) {
   const [page, setPage] = useState<Page>("home");
   const act = (fn: () => void) => () => { fn(); onClose(); };
@@ -70,7 +74,14 @@ export function Backstage({
           <div className="sp-backstage-card">
             <p>打开明文 `.ppjs` 单文件；桌面壳使用原生文件对话框，Web 端使用文件选择器。</p>
             <button className="sp-primary" onClick={act(onOpen)}>选择文件…</button>
-            <p className="sp-muted">PPTX / PDF 保真导入尚未实现（v0.6.0）。</p>
+            {onImportPptx && (
+              <label className="sp-field-label">
+                导入 PPTX（原生 OOXML → `.ppjs`，含备注 / 转场 / 动画 / PPTX_RAW）
+                <input type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) act(() => onImportPptx(f))(); e.target.value = ""; }} />
+              </label>
+            )}
+            <p className="sp-muted">PDF 导入不在本轮范围；PPTX 导入由 v0.7.0 浏览器端原生 OOXML 桥提供。</p>
           </div>
         )}
         {page === "save" && (
@@ -115,9 +126,16 @@ export function Backstage({
               <code id="sp-export-cmd">{exportCommand}</code>
               <button onClick={() => onCopy(exportCommand)}>复制命令</button>
             </div>
-            <button disabled title="尚未实现：编辑器内一键导出（v0.6.0）；请使用上方已实现的 CLI 命令">
-              编辑器内一键导出（尚未实现）
-            </button>
+            {onExportPptx ? (
+              <button className="sp-primary" onClick={act(onExportPptx)}>
+                导出 PPTX（编辑器内一键，原生 OOXML + PPTX_RAW）
+              </button>
+            ) : (
+              <button disabled title="尚未实现：编辑器内一键导出；请使用上方已实现的 CLI 命令">
+                编辑器内一键导出（尚未实现）
+              </button>
+            )}
+            <p className="sp-muted">讲义 / 备注页 PDF 与当前页 JPEG 在右侧「基本功能 → 导出」中一键生成。</p>
           </div>
         )}
         {page === "about" && (

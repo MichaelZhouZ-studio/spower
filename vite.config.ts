@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -30,9 +31,14 @@ function normalizeTrailingDotAssets(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   cacheDir: "node_modules/.vite-spower",
   plugins: [react(), normalizeTrailingDotAssets()],
+  // Browser PPTX bridge uses stored ZIP entries; no node:zlib in the bundle.
+  // Vitest (mode=test) keeps real node:zlib for CLI/core tests.
+  resolve: mode === "test" ? {} : {
+    alias: { "node:zlib": fileURLToPath(new URL("./src/pptx/browserZlib.ts", import.meta.url)) },
+  },
   build: {
     target: "es2022",
     outDir: "dist-app",
@@ -44,4 +50,4 @@ export default defineConfig({
   test: {
     exclude: ["vendor/**", "node_modules/**", "dist/**", "dist-app/**"],
   },
-});
+}));
