@@ -25,6 +25,7 @@
 import { PresentationEngine, type PlaybackState } from "../anim/engine";
 import type { AnimElementState, AnimPort, AnimSlideData } from "../anim/port";
 import type { PpjsDoc, Slide } from "../model";
+import { effectiveElements } from "../features";
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
 
 export type EditorLike = {
@@ -41,6 +42,8 @@ export interface PresentDeps {
   onState?: (s: PlaybackState) => void;
   /** Slide transition per slide id (from the doc): type/durationMs. */
   transitions: Record<string, { type?: string; durationMs?: number; easing?: string } | undefined>;
+  /** v0.7.0 playback: loop + default auto-advance. */
+  playback?: { loop?: boolean; autoAdvanceMs?: number };
 }
 
 export class PresentController {
@@ -54,6 +57,9 @@ export class PresentController {
   private cleanupFns: Array<() => void> = [];
   private hooks: SurfaceHooks = {};
   private transitions: Record<string, { type?: string; durationMs?: number; easing?: string } | undefined> = {};
+  private playback: { loop?: boolean; autoAdvanceMs?: number } = {};
+  private order: number[] = [];
+  private autoTimer: number | undefined;
 
   /** Injected by the host: paints visual frames (root switches to overlay). */
   constructor(
@@ -77,8 +83,12 @@ export class PresentController {
     if (this.active) return;
     this.hooks = deps.hooks;
     this.transitions = deps.transitions;
+    this.playback = deps.playback ?? {};
     this.doc = doc;
-    this.slidePos = Math.max(0, Math.min(deps.startIndex, doc.slides.length - 1));
+    this.order = doc.slides.map((s, i) => (s.hidden === true ? -1 : i)).filter((i) => i >= 0);
+    if (this.order.length === 0) this.order = doc.slides.map((_s, i) => i);
+    const startPos = this.order.indexOf(Math.max(0, Math.min(deps.startIndex, doc.slides.length - 1)));
+    this.slidePos = startPos >= 0 ? startPos : 0;
 
     await this.editor.present();
     const overlay = this.editor.element.querySelector<HTMLElement>(".sk-presentation");
@@ -103,13 +113,15 @@ export class PresentController {
     });
 
     this.syncFrame();
-    void this.engine.startPresentation(this.slidePos);
+    void this.engine.startPresentation(this.order[this.slidePos] ?? 0);
+    this.scheduleAutoAdvance();
   }
 
   /** Exit presentation (Esc / end of deck) and restore everything. */
   stop(): void {
     if (!this.active) return;
     this.active = false;
+    this.clearAutoAdvance();
     this.engine.endPresentation();
     for (const fn of this.cleanupFns) fn();
     this.cleanupFns = [];
@@ -121,27 +133,63 @@ export class PresentController {
     this.editor.exitPresent();
   }
 
-  /** Engine reached the end of the current slide → advance to the next page. */
+  /** Engine reached the end of the current slide → next visible page (or loop). */
   async advanceSlide(): Promise<void> {
     if (!this.active) return;
-    if (this.slidePos >= this.slideData.length - 1) {
+    this.clearAutoAdvance();
+    if (this.slidePos >= this.order.length - 1) {
+      if (this.playback.loop === true && this.order.length > 0) {
+        const back = (this.order[this.slidePos] ?? 0) - (this.order[0] ?? 0);
+        for (let i = 0; i < back; i++) this.clickControl(0);
+        this.slidePos = 0;
+        this.onFrameRendered();
+        await this.engine.enterSlide(this.order[0] ?? 0);
+        this.scheduleAutoAdvance();
+        return;
+      }
       this.stop();
       return;
     }
+    const gap = (this.order[this.slidePos + 1] ?? 0) - (this.order[this.slidePos] ?? 0);
     this.slidePos += 1;
-    this.clickControl(1); // "下一页" button → SlideKit re-renders the frame
+    for (let i = 0; i < gap; i++) this.clickControl(1); // "下一页" button
     this.onFrameRendered();
-    await this.engine.enterSlide(this.slidePos);
+    await this.engine.enterSlide(this.order[this.slidePos] ?? 0);
+    this.scheduleAutoAdvance();
   }
 
-  /** Engine stepped back before the first group → previous page, fully played. */
+  /** Engine stepped back before the first group → previous visible page, fully played. */
   async backSlide(): Promise<void> {
     if (!this.active) return;
     if (this.slidePos <= 0) return;
+    this.clearAutoAdvance();
+    const gap = (this.order[this.slidePos] ?? 0) - (this.order[this.slidePos - 1] ?? 0);
     this.slidePos -= 1;
-    this.clickControl(0); // "上一页" button
+    for (let i = 0; i < gap; i++) this.clickControl(0); // "上一页" button
     this.onFrameRendered();
-    await this.engine.enterSlide(this.slidePos, { playAll: true });
+    await this.engine.enterSlide(this.order[this.slidePos] ?? 0, { playAll: true });
+    this.scheduleAutoAdvance();
+  }
+
+  /** F50: per-slide advance.afterMs or deck-level playback.autoAdvanceMs. */
+  private scheduleAutoAdvance(): void {
+    this.clearAutoAdvance();
+    if (!this.active || !this.doc) return;
+    const idx = this.order[this.slidePos] ?? 0;
+    const slide = this.doc.slides[idx];
+    const ms = Number((slide?.advance as { afterMs?: number } | undefined)?.afterMs ?? this.playback.autoAdvanceMs ?? 0);
+    if (!Number.isFinite(ms) || ms <= 0) return;
+    this.autoTimer = window.setTimeout(() => {
+      this.autoTimer = undefined;
+      if (this.active) void this.engine.next();
+    }, ms);
+  }
+
+  private clearAutoAdvance(): void {
+    if (this.autoTimer !== undefined) {
+      window.clearTimeout(this.autoTimer);
+      this.autoTimer = undefined;
+    }
   }
 
   // ------------------------------------------------------------------ private
@@ -169,7 +217,7 @@ export class PresentController {
   private applyTransition(): void {
     const frame = this.frameElement();
     if (!frame) return;
-    const t = this.transitions[this.slideData[this.slidePos]?.id ?? ""];
+    const t = this.transitions[this.slideData[this.order[this.slidePos] ?? 0]?.id ?? ""];
     const type = typeof t?.type === "string" ? t.type : "none";
     const dur = typeof t?.durationMs === "number" && t.durationMs > 0 ? t.durationMs : 500;
     if (type === "none" || dur <= 0) return;
@@ -236,7 +284,7 @@ export class PresentController {
     const width = size?.width ?? 3840;
     const height = size?.height ?? 2160;
     const elements = new Map<string, AnimElementState>();
-    for (const el of slide.elements) {
+    for (const el of this.doc ? effectiveElements(this.doc, slide) : slide.elements) {
       elements.set(String(el.id), {
         x: typeof el.x === "number" ? el.x : 0,
         y: typeof el.y === "number" ? el.y : 0,

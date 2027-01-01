@@ -737,6 +737,7 @@ export function App() {
         hooks: hooksRef.current,
         startIndex,
         transitions,
+        playback: doc.playback as { loop?: boolean; autoAdvanceMs?: number } | undefined,
         onState: () => setAnimTick((t) => t + 1),
       });
       setStatus("演示中（Esc 退出；单击推进）");
