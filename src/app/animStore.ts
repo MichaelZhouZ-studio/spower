@@ -14,11 +14,18 @@
 import { cascadeRemoveElementAnimations, reindexSteps, type PpjsAction, type PpjsDoc, type Slide, type Step, type Trigger } from "../model";
 import { type EffectSpec } from "../anim/effects";
 
+import { actionDurationMs } from "../anim/engine";
+
 export interface EffectRow {
   /** Global order across the slide (0..n-1), used for reorder/delete. */
   index: number;
   stepIndex: number;
+  /** Top-level action index (kept for legacy callers); children use `path`. */
   actionIndex: number;
+  /** Action index path from the step root — [] means top level. (v0.4.0) */
+  path: number[];
+  /** Nesting depth (0 = top-level action, 1 = inside one group, …). */
+  depth: number;
   trigger: Trigger["type"];
   action: PpjsAction;
 }
@@ -73,7 +80,9 @@ export class AnimHistory {
       this.emit();
       return;
     }
+    this.state = after; // v0.4.0 fix: the non-gesture path must commit the live state too
     this.push({ before, after, label });
+    this.emit();
   }
 
   /** Start a drag gesture: subsequent apply() calls add no undo entries. */
@@ -146,17 +155,66 @@ export class AnimHistory {
 export function flattenEffects(steps: Step[]): EffectRow[] {
   const rows: EffectRow[] = [];
   (steps ?? []).forEach((st, stepIndex) => {
-    (st.actions ?? []).forEach((action, actionIndex) => {
-      rows.push({
-        index: rows.length,
-        stepIndex,
-        actionIndex,
-        trigger: (st.trigger?.type ?? "onClick") as Trigger["type"],
-        action,
+    const trigger = (st.trigger?.type ?? "onClick") as Trigger["type"];
+    const walk = (actions: PpjsAction[], path: number[], depth: number): void => {
+      actions.forEach((action, i) => {
+        rows.push({ index: rows.length, stepIndex, actionIndex: path[0] ?? i, path: [...path, i], depth, trigger, action });
+        if (action.type === "parallel" || action.type === "sequence") walk(action.actions, [...path, i], depth + 1);
       });
-    });
+    };
+    walk(st.actions ?? [], [], 0);
   });
   return rows;
+}
+
+/** Resolve a row's parent actions array (the container holding the node). */
+function containerOf(steps: Step[], row: EffectRow): PpjsAction[] | null {
+  const step = steps[row.stepIndex];
+  if (!step) return null;
+  let arr = step.actions;
+  for (let d = 0; d < row.path.length - 1; d++) {
+    const node = arr?.[row.path[d]];
+    if (!node || (node.type !== "parallel" && node.type !== "sequence")) return null;
+    arr = node.actions;
+  }
+  return arr ?? null;
+}
+
+/** Resolve a row's node. */
+function nodeOf(steps: Step[], row: EffectRow): PpjsAction | undefined {
+  return containerOf(steps, row)?.[row.path[row.path.length - 1]];
+}
+
+let groupSeq = 0;
+function mintGroupId(steps: Step[]): string {
+  const used = new Set<string>();
+  const collect = (actions: PpjsAction[]): void => {
+    for (const a of actions) {
+      if (typeof a.id === "string") used.add(a.id);
+      if (a.type === "parallel" || a.type === "sequence") collect(a.actions);
+    }
+  };
+  for (const st of steps) collect(st.actions ?? []);
+  for (;;) {
+    const id = `grp-${++groupSeq}`;
+    if (!used.has(id)) return id;
+  }
+}
+
+/** Scale every descendant leaf durationMs of a group node by `factor`. */
+function scaleGroupDurations(action: PpjsAction, factor: number): void {
+  for (const child of (action as { actions?: PpjsAction[] }).actions ?? []) {
+    if (child.type === "parallel" || child.type === "sequence") {
+      scaleGroupDurations(child, factor);
+    } else if (typeof child.durationMs === "number") {
+      child.durationMs = Math.max(0, Math.round(child.durationMs * factor));
+    }
+  }
+}
+
+function groupSpan(action: PpjsAction, tokens?: unknown): number {
+  const delay = typeof action.delayMs === "number" && action.delayMs > 0 ? action.delayMs : 0;
+  return actionDurationMs(action, tokens as never) - delay;
 }
 
 /**
@@ -237,7 +295,7 @@ export function animSetTrigger(hist: AnimHistory, slide: Slide, rowIndex: number
     const steps = cloneSteps(cur[slide.id] ?? []);
     const rows = flattenEffects(steps);
     const row = rows[rowIndex];
-    if (!row) return cur;
+    if (!row || row.depth > 0) return cur; // trigger is step-level; group triggers edited as data
     steps[row.stepIndex].trigger = { type: trigger };
     return { ...cur, [slide.id]: steps };
   }, "修改开始方式");
@@ -254,7 +312,18 @@ export function animSetTiming(
     const rows = flattenEffects(steps);
     const row = rows[rowIndex];
     if (!row) return cur;
-    const action = steps[row.stepIndex].actions[row.actionIndex] as PpjsAction & Record<string, unknown>;
+    const action = nodeOf(steps, row) as (PpjsAction & Record<string, unknown>) | undefined;
+    if (!action) return cur;
+    if (action.type === "parallel" || action.type === "sequence") {
+      // 组级时长条: proportional scale of descendant leaf durations.
+      if (patch.durationMs !== undefined) {
+        const oldSpan = Math.max(1, groupSpan(action as PpjsAction));
+        const factor = Math.max(0, patch.durationMs) / oldSpan;
+        scaleGroupDurations(action as PpjsAction, factor);
+      }
+      if (patch.delayMs !== undefined) action.delayMs = Math.max(0, Math.round(patch.delayMs));
+      return { ...cur, [slide.id]: steps };
+    }
     if (patch.durationMs !== undefined) action.durationMs = Math.max(0, Math.round(patch.durationMs));
     if (patch.delayMs !== undefined) action.delayMs = Math.max(0, Math.round(patch.delayMs));
     if (patch.easing !== undefined) action.easing = patch.easing;
@@ -266,13 +335,29 @@ export function animMoveEffect(hist: AnimHistory, slide: Slide, rowIndex: number
   hist.apply((cur) => {
     const steps = cloneSteps(cur[slide.id] ?? []);
     const rows = flattenEffects(steps);
-    const target = rowIndex + dir;
-    if (target < 0 || target >= rows.length) return cur;
-    const swapped = [...rows];
-    const tmp = swapped[rowIndex];
-    swapped[rowIndex] = swapped[target];
-    swapped[target] = tmp;
-    return { ...cur, [slide.id]: rowsToSteps(swapped.map((r) => ({ trigger: r.trigger, action: JSON.parse(JSON.stringify(r.action)) as PpjsAction })), steps) };
+    const row = rows[rowIndex];
+    const target = rows[rowIndex + dir];
+    // Top-level rows rebuild via rowsToSteps (v0.3.0 path); nested rows swap
+    // within their own container only — structure never silently flattens.
+    if (row && row.depth > 0) {
+      if (!target || target.stepIndex !== row.stepIndex || target.path.slice(0, -1).join() !== row.path.slice(0, -1).join()) return cur;
+      const container = containerOf(steps, row)!;
+      const i = row.path[row.path.length - 1];
+      const j = target.path[target.path.length - 1];
+      const tmp = container[i];
+      container[i] = container[j];
+      container[j] = tmp;
+      return { ...cur, [slide.id]: steps };
+    }
+    if (!row || !target) return cur;
+    if (target.stepIndex !== row.stepIndex || target.depth > 0) return cur;
+    const arr = steps[row.stepIndex].actions;
+    const i = row.path[0] ?? row.actionIndex;
+    const j = target.path[0] ?? target.actionIndex;
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+    return { ...cur, [slide.id]: steps };
   }, "调整动画顺序");
 }
 
@@ -283,7 +368,9 @@ export function animRemoveEffect(hist: AnimHistory, slide: Slide, rowIndex: numb
     const row = rows[rowIndex];
     if (!row) return cur;
     const step = steps[row.stepIndex];
-    step.actions.splice(row.actionIndex, 1);
+    const container = containerOf(steps, row);
+    if (!container) return cur;
+    container.splice(row.path[row.path.length - 1], 1);
     const kept = step.actions.length > 0 ? steps : steps.filter((s) => s.id !== step.id);
     reindexSteps({ steps: kept } as Slide);
     return { ...cur, [slide.id]: kept };
@@ -303,7 +390,19 @@ export function animDragBar(
     const rows = flattenEffects(steps);
     const row = rows[rowIndex];
     if (!row) return cur;
-    const action = steps[row.stepIndex].actions[row.actionIndex] as PpjsAction & Record<string, unknown>;
+    const action = nodeOf(steps, row) as (PpjsAction & Record<string, unknown>) | undefined;
+    if (!action) return cur;
+    if (action.type === "parallel" || action.type === "sequence") {
+      // 组级时长条 drag: proportional resize of the whole subtree (one undo step via gesture).
+      if (mode === "duration") {
+        const oldSpan = Math.max(1, groupSpan(action as PpjsAction));
+        const newSpan = Math.max(0, oldSpan + deltaMs);
+        scaleGroupDurations(action as PpjsAction, newSpan / oldSpan);
+      } else {
+        action.delayMs = Math.max(0, Math.round(((typeof action.delayMs === "number" ? action.delayMs : 0) + deltaMs)));
+      }
+      return { ...cur, [slide.id]: steps };
+    }
     if (mode === "delay") {
       action.delayMs = Math.max(0, Math.round(((typeof action.delayMs === "number" ? action.delayMs : 0) + deltaMs)));
     } else {
@@ -311,6 +410,54 @@ export function animDragBar(
     }
     return { ...cur, [slide.id]: steps };
   });
+}
+
+/**
+ * Wrap two CONSECUTIVE top-level rows into one parallel group (v0.4.0).
+ * Children keep their delayMs (relative to the group start = step start).
+ * One undo step; group gets a stable node id (grp-N).
+ */
+export function animGroupRows(hist: AnimHistory, slide: Slide, rowIndex: number): void {
+  hist.apply((cur) => {
+    const steps = cloneSteps(cur[slide.id] ?? []);
+    const rows = flattenEffects(steps);
+    const a = rows[rowIndex];
+    const b = rows[rowIndex + 1];
+    if (!a || !b || a.depth > 0 || b.depth > 0 || a.stepIndex !== b.stepIndex) return cur;
+    const arr = steps[a.stepIndex].actions;
+    const i = a.path[0] ?? a.actionIndex;
+    const removed = arr.splice(i, 2);
+    const group: PpjsAction = { type: "parallel", id: mintGroupId(steps), actions: removed };
+    arr.splice(i, 0, group);
+    return { ...cur, [slide.id]: steps };
+  }, "组合动画");
+}
+
+/** Dissolve a group node: its children splice into the parent level. One undo step. */
+export function animUngroupRow(hist: AnimHistory, slide: Slide, rowIndex: number): void {
+  hist.apply((cur) => {
+    const steps = cloneSteps(cur[slide.id] ?? []);
+    const rows = flattenEffects(steps);
+    const row = rows[rowIndex];
+    if (!row) return cur;
+    const node = nodeOf(steps, row);
+    if (!node || (node.type !== "parallel" && node.type !== "sequence")) return cur;
+    const container = containerOf(steps, row)!;
+    const i = row.path[row.path.length - 1];
+    const children = (node as { actions: PpjsAction[] }).actions;
+    container.splice(i, 1, ...children);
+    return { ...cur, [slide.id]: steps };
+  }, "解除组合");
+}
+
+/** Append a fully-built step (recipe/preset expansion) as one undo step. */
+export function animAppendStep(hist: AnimHistory, slide: Slide, step: Step): void {
+  hist.apply((cur) => {
+    const steps = cloneSteps(cur[slide.id] ?? []);
+    steps.push(cloneSteps([step])[0]);
+    steps.forEach((st, i) => (st.order = i));
+    return { ...cur, [slide.id]: steps };
+  }, "应用动画配方");
 }
 
 /** Per-page explicit on/off: off = clear this slide's steps (never global). */

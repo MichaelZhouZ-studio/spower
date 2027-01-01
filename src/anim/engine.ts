@@ -25,11 +25,11 @@
 import { Animator } from "./tween";
 import { RunContext, applyActionInstant, runAction } from "./actionRunner";
 import { getEffect } from "./effects";
-import { evaluateCond } from "./conditions";
+import { evaluateCond, resolveTiming } from "./conditions";
 import { scheduleGroup, type SchedNode } from "./schedule";
 import { leafFrameAt } from "./frameAt";
 import { getEasing } from "./easings";
-import type { CondExpr, PpjsAction } from "../model";
+import type { CondExpr, MotionTokens, PpjsAction } from "../model";
 import type { AnimPort, AnimSlideData } from "./port";
 
 export interface PlaybackState {
@@ -618,18 +618,18 @@ export function buildClickGroups(steps: AnimSlideData["steps"]): ClickGroup[] {
 }
 
 /** Effective duration of a step: max over actions of (delayMs + durationMs). */
-export function stepDurationMs(step: AnimSlideData["steps"][number]): number {
-  return Math.max(0, ...step.actions.map(actionDurationMs), 0);
+export function stepDurationMs(step: AnimSlideData["steps"][number], tokens?: MotionTokens): number {
+  return Math.max(0, ...step.actions.map((a) => actionDurationMs(a, tokens)), 0);
 }
 
-export function actionDurationMs(action: PpjsAction): number {
-  const delay = typeof action.delayMs === "number" && action.delayMs > 0 ? action.delayMs : 0;
-  if (action.type === "wait") return delay + (typeof action.durationMs === "number" ? action.durationMs : 0);
-  if (action.type === "parallel") return delay + Math.max(0, ...action.actions.map(actionDurationMs), 0);
-  if (action.type === "sequence") return delay + action.actions.reduce((s, a) => s + actionDurationMs(a), 0);
-  // Leaf effects: durationMs or the effect's default.
+export function actionDurationMs(action: PpjsAction, tokens?: MotionTokens): number {
+  const delay = resolveTiming(action.delayMs, tokens, 0);
+  if (action.type === "wait") return delay + resolveTiming(action.durationMs, tokens, 0);
+  if (action.type === "parallel") return delay + Math.max(0, ...action.actions.map((a) => actionDurationMs(a, tokens)), 0);
+  if (action.type === "sequence") return delay + action.actions.reduce((s, a) => s + actionDurationMs(a, tokens), 0);
+  // Leaf effects: durationMs (token refs resolved) or the effect's default.
   const spec = getEffect(action.effect);
-  const dur = typeof action.durationMs === "number" && action.durationMs >= 0 ? action.durationMs : (spec?.defaultDurationMs ?? 500);
+  const dur = resolveTiming(action.durationMs, tokens, spec?.defaultDurationMs ?? 500);
   return delay + dur;
 }
 

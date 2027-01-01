@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // SlideKit is installed locally from the release tarball (@local/slidekit).
 import { createEditor } from "@local/slidekit";
 import "@local/slidekit/style.css";
-import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio } from "../model";
+import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio,
+  type MotionTokens,
+} from "../model";
 import { validateDoc } from "../validate";
 import { serializeCanon, parseCanon } from "../canon";
 import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../adapter/slidekitAdapter";
@@ -94,6 +96,8 @@ export function App() {
     };
   }, [themeOpen]);
   const editorRef = useRef<EditorHandle | null>(null);
+  /** Deck-level motion layer (v0.4.0): tokens/facts/seed ride outside the SlideKit deck. */
+  const docMotionRef = useRef<{ tokens?: MotionTokens; facts?: Record<string, boolean | number | string>; seed?: number }>({});
   const lastDeckRef = useRef<SlideKitDeck | null>(null);
   const assetsRef = useRef<Record<string, string>>({});
   const [status, setStatus] = useState("就绪");
@@ -208,6 +212,7 @@ export function App() {
     editorRef.current?.setDocument(deck);
     lastDeckRef.current = deck;
     animHistRef.current.reset(animStateFromDoc(doc));
+    docMotionRef.current = { tokens: doc.motionTokens, facts: doc.motionFacts, seed: doc.motionSeed };
     syncAnimSurfaceRefs(doc, deck);
     setRatio(doc.ratio);
     setStatus(`${label}（${doc.slides.length} 页，${deck.width}×${deck.height}）`);
@@ -327,6 +332,9 @@ export function App() {
     if (!deck) return null;
     const { value: doc, warnings } = fromSlideKit(deck);
     for (const w of warnings) console.warn("adapter warning:", w);
+    doc.motionTokens = docMotionRef.current.tokens ?? doc.motionTokens;
+    doc.motionFacts = docMotionRef.current.facts ?? doc.motionFacts;
+    doc.motionSeed = docMotionRef.current.seed ?? doc.motionSeed;
     return mergeStepsIntoDoc(doc, animHistRef.current);
   }, []);
 
@@ -432,9 +440,9 @@ export function App() {
         id: slide.id,
         width: doc.size?.width ?? 3840,
         height: doc.size?.height ?? 2160,
-        motionTokens: doc.motionTokens,
-        motionFacts: doc.motionFacts,
-        motionSeed: doc.motionSeed,
+        motionTokens: docMotionRef.current.tokens ?? doc.motionTokens,
+        motionFacts: docMotionRef.current.facts ?? doc.motionFacts,
+        motionSeed: docMotionRef.current.seed ?? doc.motionSeed,
         transition: slide.transition,
         steps: (slide.steps ?? []).map((st) => ({ id: st.id, order: st.order, trigger: { type: st.trigger?.type ?? "onClick" }, actions: st.actions ?? [] })),
         elements: states,
@@ -489,6 +497,11 @@ export function App() {
         tick={uiTick}
         onPreview={onPreview}
         onUpdateSlide={(id, patch) => editorRef.current?.updateSlide(id, patch)}
+        motionTokens={docMotionRef.current.tokens}
+        onMotionTokens={(tokens) => {
+          docMotionRef.current.tokens = tokens;
+          setUiTick((t) => t + 1);
+        }}
       />
       <Inspector snap={snapRef.current} updateElement={editorRef.current?.updateElement} tick={uiTick} />
     </div>

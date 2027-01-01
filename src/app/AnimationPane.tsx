@@ -20,18 +20,22 @@ import { effectsByClass, PRESET_CLASS_LABEL, TRIGGER_LABEL } from "../anim/effec
 import { actionDurationMs } from "../anim/engine";
 import {
   animAddEffect,
+  animAppendStep,
   animDragBar,
+  animGroupRows,
   animMoveEffect,
   animRemoveEffect,
   animSetPageEnabled,
   animSetSteps,
   animSetTiming,
   animSetTrigger,
+  animUngroupRow,
   flattenEffects,
   AnimHistory,
   type EffectRow,
 } from "./animStore";
-import { applyAnimationPreset, type AnimationPreset, type PpjsAction, type Slide, type Step } from "../model";
+import { RECIPES, applyRecipe } from "../anim/recipes";
+import { applyAnimationPreset, type AnimationPreset, type MotionTokens, type PpjsAction, type Slide, type Step } from "../model";
 
 const CLASS_COLOR: Record<string, string> = {
   entr: "var(--sp-class-entr)",
@@ -50,6 +54,9 @@ export interface AnimationPaneProps {
   tick: number;
   onPreview: (groupIndex: number) => void;
   onUpdateSlide: (id: string, patch: Record<string, unknown>) => void;
+  /** Deck-level motion tokens (v0.4.0): edit once, whole deck follows. */
+  motionTokens?: MotionTokens;
+  onMotionTokens?: (tokens: MotionTokens) => void;
 }
 
 function effectLabel(action: PpjsAction): string {
@@ -80,7 +87,7 @@ function elementName(slide: Slide | undefined, id: string): string {
 function rowTimings(steps: Step[], rows: EffectRow[]): Array<{ start: number; dur: number; groupEnd: number }> {
   // click groups: an onClick step starts a new group; withPrevious /
   // afterPrevious join the current group. Same arithmetic as the engine.
-  const stepDur = steps.map((st) => Math.max(0, ...(st.actions ?? []).map(actionDurationMs), 0));
+  const stepDur = steps.map((st) => Math.max(0, ...(st.actions ?? []).map((a) => actionDurationMs(a)), 0));
   // map row → its step's group + in-group offset; prefix group starts
   const groupOfStep = new Map<number, { group: number; offset: number }>();
   const groupStartList: Array<{ start: number; dur: number }> = [];
@@ -122,7 +129,7 @@ function rowTimings(steps: Step[], rows: EffectRow[]): Array<{ start: number; du
   });
 }
 
-export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview, onUpdateSlide }: AnimationPaneProps) {
+export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview, onUpdateSlide, motionTokens, onMotionTokens }: AnimationPaneProps) {
   void tick;
   const [rows, setRows] = useState<EffectRow[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
@@ -241,6 +248,24 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
           <option value="title-then-content">标题先行</option>
           <option value="none">清除本页动画</option>
         </select>
+        <select
+          disabled={!enabled}
+          title="动画配方（kernel 展开，选中多元素时作用于全部）"
+          value=""
+          onChange={(e) => {
+            const rid = e.target.value;
+            if (!rid) return;
+            const targets = selectedIds.length > 0 ? [...selectedIds] : targetId ? [targetId] : [];
+            const step = applyRecipe(rid, targets, motionTokens, (hist.getSteps(slide.id) ?? []).length);
+            if (step) animAppendStep(hist, slide, step);
+            e.target.value = "";
+          }}
+        >
+          <option value="">配方…</option>
+          {RECIPES.map((r) => (
+            <option key={r.id} value={r.id}>{r.label}</option>
+          ))}
+        </select>
         <button disabled={!hist.canUndo} onClick={() => hist.undo()} title="撤销（动画栈）">↶</button>
         <button disabled={!hist.canRedo} onClick={() => hist.redo()} title="重做（动画栈）">↷</button>
         <span style={{ color: "var(--sp-text-muted)" }}>{rows.length} 个效果</span>
@@ -253,19 +278,25 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
             const cls = effectClass(r.action);
             const t = timings[i];
             const isSel = selected === i;
+            const isGroup = r.action.type === "parallel" || r.action.type === "sequence";
+            const groupSize = isGroup ? (r.action as { actions?: PpjsAction[] }).actions?.length ?? 0 : 0;
             return (
               <div
-                key={`${r.stepIndex}-${r.actionIndex}-${i}`}
+                key={`${r.stepIndex}-${r.path.join("-")}-${i}`}
                 onClick={() => setSelected(i)}
                 style={{
                   display: "grid", gridTemplateColumns: "150px 1fr 60px", alignItems: "center", gap: 6,
-                  padding: "2px 4px", background: isSel ? "var(--sp-selected)" : "transparent", cursor: "pointer", borderRadius: 4,
+                  padding: "2px 4px", paddingLeft: 4 + r.depth * 16,
+                  background: isSel ? "var(--sp-selected)" : "transparent", cursor: "pointer", borderRadius: 4,
+                  borderLeft: isGroup ? "2px solid var(--sp-border)" : undefined,
                 }}
               >
                 <span style={{ display: "flex", gap: 4, alignItems: "center", overflow: "hidden", whiteSpace: "nowrap" }}>
                   <span style={{ width: 8, height: 8, borderRadius: 2, background: CLASS_COLOR[cls], flexShrink: 0 }} />
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {TRIGGER_ICON[r.trigger] ?? ""} {effectLabel(r.action)} · {elementName(slide, r.action.targetShapeIds?.[0] ?? "")}
+                    {isGroup
+                      ? `▤ ${r.action.type === "parallel" ? "并行组" : "顺序组"}(${groupSize})${r.action.id ? ` ·${r.action.id}` : ""}`
+                      : `${TRIGGER_ICON[r.trigger] ?? ""} ${effectLabel(r.action)} · ${elementName(slide, r.action.targetShapeIds?.[0] ?? "")}`}
                   </span>
                 </span>
                 <div style={{ position: "relative", height: 16, background: "var(--sp-surface-3)", borderRadius: 3, overflow: "hidden" }}>
@@ -296,6 +327,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
       {/* timing inspector */}
       {row && selAction && (
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "4px 6px", background: "var(--sp-surface-2)", borderRadius: 4 }}>
+          {row.depth === 0 ? (
           <label>
             开始
             <select
@@ -308,6 +340,9 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
               ))}
             </select>
           </label>
+          ) : (
+            <span style={{ color: "var(--sp-text-muted)" }}>组内子项（组相对组起点计时）</span>
+          )}
           <label>
             持续
             <input
@@ -345,9 +380,45 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
             </select>
           </label>
           <button onClick={() => onPreview(row.stepIndex)} title="播放自：单步预览（状态完全恢复）">▶ 播放自</button>
-          <button onClick={() => { animMoveEffect(hist, slide, row.index, -1); setSelected(Math.max(0, row.index - 1)); }}>↑</button>
-          <button onClick={() => { animMoveEffect(hist, slide, row.index, 1); setSelected(row.index + 1); }}>↓</button>
+          <button onClick={() => { animMoveEffect(hist, slide, row.index, -1); }}>↑</button>
+          <button onClick={() => { animMoveEffect(hist, slide, row.index, 1); }}>↓</button>
+          <button
+            disabled={row.depth > 0 || !rows[row.index + 1] || rows[row.index + 1].depth > 0}
+            onClick={() => animGroupRows(hist, slide, row.index)}
+            title="将本行与下一行（顶层相邻）组合为一个并行组"
+          >
+            组合
+          </button>
+          <button
+            disabled={!(selAction.type === "parallel" || selAction.type === "sequence")}
+            onClick={() => animUngroupRow(hist, slide, row.index)}
+            title="解散该组，子项回到上一层"
+          >
+            解组
+          </button>
           <button onClick={() => { animRemoveEffect(hist, slide, row.index); setSelected(null); }} style={{ color: "var(--sp-danger)" }}>删除</button>
+        </div>
+      )}
+
+      {/* motionTokens (v0.4.0): deck-level, one place changes the whole deck */}
+      {onMotionTokens && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, padding: "3px 6px", background: "var(--sp-surface-2)", borderRadius: 4 }}>
+          <span title="deck 级动画令牌：一处修改全 deck 生效（kernel 展开时不复制进每个 action）">motionTokens：</span>
+          {(["fast", "normal", "slow", "stagger"] as const).map((k) => (
+            <label key={k} style={{ display: "flex", alignItems: "center", gap: 2 }}>
+              <span style={{ color: "var(--sp-text-muted)" }}>{k}</span>
+              <input
+                type="number" min={0} step={50}
+                value={typeof motionTokens?.[k] === "number" ? (motionTokens as Record<string, number | undefined>)[k] : ""}
+                style={{ width: 56 }}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (!Number.isFinite(v) || v < 0 || !onMotionTokens) return;
+                  onMotionTokens({ ...(motionTokens ?? { fast: 300, normal: 600, slow: 1200 }), [k]: v } as MotionTokens);
+                }}
+              />
+            </label>
+          ))}
         </div>
       )}
 
@@ -360,6 +431,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
         >
           <option value="none">无</option>
           <option value="fade">淡入淡出</option>
+          <option value="morph">平滑（morph：按稳定 id 自动配对）</option>
         </select>
         <input
           type="number" min={0} step={100}
