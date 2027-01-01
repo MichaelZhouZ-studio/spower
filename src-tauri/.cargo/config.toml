@@ -1,0 +1,5 @@
+# v0.5.0-patch: keep spower cargo output out of the machine-wide
+# CARGO_TARGET_DIR (C:/typdoc-target) owned by another project.
+# User/System env vars are intentionally untouched.
+[build]
+target-dir = "C:/spower-target"

@@ -17,8 +17,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "spctl": "tsx src/cli/spctl.ts",
-    "tauri": "tauri",
-    "tauri:portable": "tauri build --no-default-features --features portable --config src-tauri/tauri.portable.conf.json",
+    "tauri": "node scripts/tauri.mjs",
+    "tauri:portable": "node scripts/tauri.mjs build --no-default-features --features portable --config src-tauri/tauri.portable.conf.json",
     "icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {
