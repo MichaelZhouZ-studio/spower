@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6] - 2027-01-01
+
+UI 主题轮，**无 schema 变更、无新依赖，主题偏好不进 .ppjs**（只存 localStorage `spower.theme.v1`）。
+
+### Added
+- 二维主题结构 `src/theme/`：`tokens.css`（语义 token，浅深同名不同值）+ `palette.ts`（官方 Office 12 色 → 主橙 #ED7D31 / 亮阶 #FFC000；OKLCH 13 步 accent 色阶 12 不透明 + alpha 实心步 + a1..a12 alpha 变体 + 自动配对灰阶；暗色可读文字自动抬到 4.5:1）+ `glass.css`（材质配方：blur 22px / saturate 170% / radius 24px / 顶部亮底部暗渐变 rim / inset 顶部高光；最多两层玻璃，第三层退回实色；不动画 blur）+ `themeStore.ts`（皮肤 × 模式设置、localStorage 持久化、30s 定时器 + 跨午夜时间分支、matchMedia 实时跟随、切模式单帧禁过渡、低配/省电检测）
+- 两皮肤 × 四模式 8 组合：PowerPoint 橙（默认）/ 液态玻璃 × 浅色 / 深色 / 跟随系统 / 跟随时间（默认 20:00–07:00 深色，默认组合 = 橙 + 跟随时间）
+- 设置面板（`ThemePanel.tsx`）：皮肤单选、模式四选、深色起止时间、`实色面板` 无障碍开关、当前状态；改动即保存即生效、无保存按钮；入口在顶栏版本号 v0.3.6 旁（`◐ 外观`），Esc / 点外部关闭
+- 首帧防闪：`index.html` `<head>` 内联 ES5 脚本（只算 `data-sp-skin/mode/solid` 落 `<html>`，无监听无请求；无存储记录按浅色）+ `meta color-scheme light dark` + 预绘制关键背景色
+- 无障碍与省 CPU：对比度 4.5:1 验收脚本 `scripts/theme-contrast.mjs`（玻璃最亮 / 最繁忙背景两处 + 实色回退 + on-accent，`docs/reports/theme-contrast.json` 全 PASS；浅色玻璃着色密度 0.62→0.78 修复 accent-text 4.41→4.59，不提文字不透明度）；`prefers-reduced-transparency` / `forced-colors` / 低配省电 / 实色开关 → 同色调实色回退
+- 桥接层：SlideKit 硬编码色（`--sk-*` 与字面色）在 `app.css` 末尾映射到 `--sp-*`（试验证后置于 vendor CSS 之后加载）；宿主组件（App / Inspector / AnimationPane）硬编码颜色改为语义变量
+- 测试 `tests/theme.test.ts`（31 项：模式解析跨午夜、8 组合持久化、系统媒体实时响应、时钟 30s、存储不可用降级、head 脚本文本 + vm 沙箱五场景、palette 13 步/对比度/与 tokens.css 逐值对拍、玻璃守护规则、导出隔离）
+- 一次性浏览器留证 `scripts/theme-evidence.ts`：浅/深 × 橙/玻璃 4 张截图 + `tests/out/ui/evidence-theme.json`（head 首帧、8 组合、重载保持、玻璃计算样式与层级、回退、时钟跨午夜、引擎 DOM 不重建）
+
+### Changed
+- README 当前边界更新至 v0.3.6；已知 warning 复核（远端默认分支仍指向 `refs/heads/v0.2.0`）
+- `src/app/main.tsx` 主题 CSS 在 `@local/slidekit/style.css` 之后加载（保证桥接层同级覆盖生效）
+- 顶栏 `z-index: 40`，设置弹窗始终盖过画布内 `.sk-tools`
+
 ## [0.3.5] - 2027-01-01
 
 文档 + 基准轮，**无功能变更、无 schema 变更、无新依赖**。
