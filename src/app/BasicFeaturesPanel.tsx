@@ -8,9 +8,9 @@
 import { useState } from "react";
 import type { PpjsDoc } from "../model";
 import {
-  applyCrop, applyFormatPainter, chartOp, deckToPpjs, findAndReplace, insertConnector,
-  insertGroup, loadPpjsIntoDeck, patchDocExtras, patchElementExtras,
-  patchSlideMeta, patchTheme, setLink, spellCheckIssues, tableOp,
+  applyCrop, applyFormatPainter, chartOp, deckToPpjs, findAndReplace, findDeckEl,
+  insertConnector, insertGroup, loadPpjsIntoDeck, patchDocExtras, patchElementExtras,
+  patchExtendedData, patchSlideMeta, patchTheme, setLink, spellCheckIssues, tableOp,
   type DeckApi,
 } from "./basicCommands";
 import { applyLayoutToSlide, insertLayout, resetSlideToLayout, mastersOf, layoutOf,
@@ -50,6 +50,8 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
   const [tableR2, setTableR2] = useState(0);
   const [tableC2, setTableC2] = useState(1);
   const [categories, setCategories] = useState("Q1,Q2,Q3");
+  const [seriesData, setSeriesData] = useState("1,2,3");
+  const [selectedLayoutId, setSelectedLayoutId] = useState<string | null>(null);
   const [guideOn, setGuideOn] = useState(false);
   const [rulerOn, setRulerOn] = useState(false);
   const [gridOn, setGridOn] = useState(false);
@@ -100,8 +102,8 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
           <div style={{ fontSize: 11, color: "var(--sp-text-muted)" }}>关联版式（仅影响使用该版式的页）：</div>
           {(masters[0]?.layouts ?? []).map((l) => (
             <div key={l.id} data-sp-layout={l.id} style={{ display: "flex", alignItems: "center", gap: 4,
-              border: activeLayout?.id === l.id ? "1px solid var(--sp-accent)" : "1px solid var(--sp-border)", borderRadius: 4, padding: 4 }}>
-              <span style={{ flex: 1 }}>{l.name}</span>
+              border: (activeLayout?.id === l.id || selectedLayoutId === l.id) ? "1px solid var(--sp-accent)" : "1px solid var(--sp-border)", borderRadius: 4, padding: 4 }}>
+              <span style={{ flex: 1, cursor: "pointer" }} onClick={() => setSelectedLayoutId(l.id)}>{l.name}</span>
               {btn("应用", () => {
                 if (!slide) return;
                 loadPpjsIntoDeck(api, applyLayoutToSlide(deckToPpjs(api.getDocument()), slide, l.id));
@@ -122,11 +124,32 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
               loadPpjsIntoDeck(api, resetSlideToLayout(deckToPpjs(api.getDocument()), slide));
               commit("已重置当前页到关联版式");
             })}
+            {btn("加版式占位符", () => {
+              const target = selectedLayoutId ?? activeLayout?.id ?? masters[0]?.layouts?.[0]?.id;
+              if (!target) return commit("请先插入或选中一个版式");
+              const ms = (masters.length ? masters : [{ id: "m1", name: "默认母版", layouts: [] }]).map((m) => ({
+                ...m,
+                layouts: m.layouts.map((l) => l.id === target ? {
+                  ...l,
+                  elements: [...(l.elements ?? []), {
+                    id: `ph-${Date.now().toString(36)}`, type: "text",
+                    x: 160, y: 160 + (l.elements?.length ?? 0) * 220, w: 2400, h: 160,
+                    html: "单击此处编辑占位符", fontSize: 48,
+                  }],
+                } : l),
+              }));
+              patchDocExtras(api, { masters: ms });
+              commit(`已向版式 ${target} 添加占位符`);
+            })}
           </div>
           <div style={{ display: "flex", gap: 4, alignItems: "center" }}>主题色
             <input type="color" value={doc.theme.accent} onChange={(e) => { patchTheme(api, { accent: e.target.value }); commit("主题强调色已更新"); }} />
             <input type="color" value={doc.theme.background} onChange={(e) => { patchTheme(api, { background: e.target.value }); commit("主题背景色已更新"); }} />
             <input type="color" value={doc.theme.color} onChange={(e) => { patchTheme(api, { color: e.target.value }); commit("主题文字色已更新"); }} />
+          </div>
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>主题字体
+            <input value={doc.theme.fontFamily ?? ""} onChange={(e) => { patchTheme(api, { fontFamily: e.target.value }); commit("主题字体已更新"); }}
+              style={{ flex: 1, minWidth: 0 }} />
           </div>
         </>;
 
@@ -155,6 +178,29 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
           <label><input type="checkbox" checked={playback.loop === true} onChange={(e) => {
             patchDocExtras(api, { playback: { ...playback, loop: e.target.checked } }); commit("循环放映已更新");
           }} /> 循环放映</label>
+          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+            本页背景
+            <input type="color" value={slide?.background ?? doc.theme.background} onChange={(e) => {
+              if (slide) { patchSlideMeta(api, slide.id, { background: e.target.value, backgroundImage: undefined, backgroundGradient: undefined }); commit("本页纯色背景已更新"); }
+            }} />
+            {btn("背景渐变", () => {
+              if (slide) {
+                patchSlideMeta(api, slide.id, { background: undefined, backgroundImage: undefined,
+                  backgroundGradient: { stops: [{ at: 0, color: doc.theme.accent }, { at: 1, color: doc.theme.background }], angle: 135 } });
+                commit("本页渐变背景已应用");
+              }
+            })}
+            <label style={{ fontSize: 11 }}>背景图
+              <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => {
+                pickDataUri(e.target.files?.[0], (uri) => {
+                  if (slide) { patchSlideMeta(api, slide.id, { backgroundImage: { src: uri, fit: "cover" }, backgroundGradient: undefined }); commit("本页背景图已应用"); }
+                });
+              }} />
+            </label>
+            {btn("清除", () => {
+              if (slide) { patchSlideMeta(api, slide.id, { backgroundImage: undefined, backgroundGradient: undefined }); commit("已清除本页图片/渐变背景"); }
+            })}
+          </div>
         </>;
 
         // F13 format painter
@@ -332,6 +378,32 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
               insertGroup(api, members);
               commit(`已组合 ${members.length} 个元素`);
             })}
+            {btn("取消组合", () => {
+              if (!selId) return commit("请先选中组合");
+              const target = findDeckEl(deck, selId);
+              const data = target?.ppjsData as Record<string, unknown> | undefined;
+              if (!target || target.ppjsType !== "group" || !Array.isArray(data?.elements)) return commit("选中元素不是组合");
+              const members = data!.elements as Array<Record<string, unknown>>;
+              const nextSlides = deck.slides.map((s, si) => {
+                if (si !== slideIndex) return s;
+                const els = [...(s.elements as unknown as Array<Record<string, unknown>>)];
+                const idx = els.findIndex((e) => String(e.id) === selId);
+                if (idx < 0) return s;
+                const restored = members.map((m, k) => {
+                  const nid = `${String(m.id ?? "m")}-${k}`;
+                  return {
+                    id: nid, type: m.type ?? "text",
+                    x: Number(m.x ?? 0), y: Number(m.y ?? 0), width: Number(m.w ?? 100), height: Number(m.h ?? 100),
+                    ...(m.type === "text" ? { content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: String(m.html ?? "") }] }] } } : {}),
+                    ppjsExtras: { ...m, id: nid },
+                  };
+                });
+                els.splice(idx, 1, ...restored);
+                return { ...s, elements: els as never };
+              });
+              api.setDocument({ ...deck, slides: nextSlides });
+              commit(`已取消组合，恢复 ${members.length} 个元素`);
+            })}
           </div>
         </>;
 
@@ -367,6 +439,34 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
               chartOp(api, selId, "type", t);
               commit(`图表类型：${t}`);
             }))}
+          </div>
+          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+            单元格底色
+            <input type="color" value="#1B2229" onChange={(e) => {
+              if (!selId) return;
+              patchExtendedData(api, selId, (d) => {
+                const rows = d.rows as Array<{ cells: Array<Record<string, unknown>> }>;
+                if (rows[tableR]?.cells[tableC]) rows[tableR].cells[tableC].bg = e.target.value;
+              });
+              commit("单元格底纹已更新");
+            }} />
+            边框色
+            <input type="color" value="#8CC7B5" onChange={(e) => {
+              if (!selId) return;
+              patchExtendedData(api, selId, (d) => {
+                const rows = d.rows as Array<{ cells: Array<Record<string, unknown>> }>;
+                if (rows[tableR]?.cells[tableC]) rows[tableR].cells[tableC].border = `1px solid ${e.target.value}`;
+              });
+              commit("单元格边框已更新");
+            }} />
+          </div>
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>系列数据
+            <input aria-label="图表系列数据" value={seriesData} onChange={(e) => setSeriesData(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+            {btn("更新", () => {
+              if (!selId) return commit("请先选中图表元素");
+              chartOp(api, selId, "series", { index: 0, series: { name: "系列 1", data: seriesData.split(",").map((s) => Number(s) || 0) } });
+              commit("图表系列数据已更新");
+            })}
           </div>
         </>;
 
