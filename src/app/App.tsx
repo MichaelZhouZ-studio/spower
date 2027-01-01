@@ -21,6 +21,8 @@ import { UpdateBadge } from "./UpdateBadge";
 import { Ribbon, RIBBON_TABS, type RibbonCtx, type TaskTab } from "./Ribbon";
 import { Backstage } from "./Backstage";
 import { hasSkLabel, hasSkMenu, clickSkLabel, clickSkMenu, readSkZoom, setSkZoom, fitSkZoom } from "./skCommands";
+import { fingerprintDeck, makeCompoundTx, runCompoundUndo, runCompoundRedo,
+  type CompoundTx } from "./undoGroup";
 import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
   type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
@@ -84,6 +86,8 @@ export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   /** v0.5.5: in-memory placeholder prompts (deck element id → prompt text). Never stored in .ppjs. */
   const placeholderPromptsRef = useRef<Map<string, string>>(new Map());
+  /** v0.6.0 Step 0: compound undo group for "new slide + placeholders" (one Ctrl+Z). */
+  const compoundTxRef = useRef<CompoundTx | null>(null);
   const themeStoreRef = useRef<ThemeStore | null>(null);
   if (!themeStoreRef.current) themeStoreRef.current = getThemeStore();
   const [themeOpen, setThemeOpen] = useState(false);
@@ -759,21 +763,57 @@ export function App() {
       await saveToPath(target);
     })();
   };
+  const onUndo = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const tx = compoundTxRef.current;
+    if (tx) {
+      compoundTxRef.current = runCompoundUndo(
+        tx,
+        () => editor.undo(),
+        () => fingerprintDeck(editor.getDocument()),
+      );
+      return;
+    }
+    editor.undo();
+  };
+  const onRedo = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const tx = compoundTxRef.current;
+    if (tx) {
+      compoundTxRef.current = runCompoundRedo(
+        tx,
+        () => editor.redo(),
+        () => fingerprintDeck(editor.getDocument()),
+      );
+      return;
+    }
+    editor.redo();
+  };
   const onNewSlide = () => {
     // v0.5.5: create the slide + real placeholder text elements through
     // SlideKit's own public commands (same undo stack, no editor rebuild).
+    // v0.6.0 Step 0: group them into one logical Ctrl+Z / Ctrl+Y transaction.
     const editor = editorRef.current;
     if (!editor) return false;
+    const before = fingerprintDeck(editor.getDocument());
     const deck = editor.getDocument();
     const first = deck.slides[0] as { background?: string } | undefined;
     const theme = (deck.ppjs as { theme?: Theme } | undefined)?.theme ?? {
       background: "#101418", color: "#F2F0EA", accent: "#FF9E8A",
       fontFamily: "DengXian, SimSun, sans-serif",
     };
+    const patches = placeholderPatches({ width: deck.width, height: deck.height }, theme);
     editor.addSlide(first?.background ? { background: first.background } : {});
-    for (const patch of placeholderPatches({ width: deck.width, height: deck.height }, theme)) {
+    for (const patch of patches) {
       editor.addElement("text", patch);
     }
+    compoundTxRef.current = makeCompoundTx(
+      before,
+      fingerprintDeck(editor.getDocument()),
+      1 + patches.length,
+    );
     registerPromptsFromDeck();
     return true;
   };
@@ -787,8 +827,8 @@ export function App() {
   };
   const ribbonCtx: RibbonCtx = {
     onNew, onOpen, onSave, onPresent,
-    onUndo: () => editorRef.current?.undo(),
-    onRedo: () => editorRef.current?.redo(),
+    onUndo: () => onUndo(),
+    onRedo: () => onRedo(),
     onNewSlide,
     hasSk: (label, scope) => hasSkLabel(skRoot(), label, scope),
     hasSkMenu: (menu, item) => hasSkMenu(skRoot(), menu, item),
@@ -821,8 +861,8 @@ export function App() {
       else if (mod && k === "o") { ev.preventDefault(); onOpen(); }
       else if (mod && ev.shiftKey && k === "s") { ev.preventDefault(); onSaveAs(); }
       else if (mod && k === "s") { ev.preventDefault(); onSave(); }
-      else if (mod && k === "z") { ev.preventDefault(); editorRef.current?.undo(); }
-      else if (mod && k === "y") { ev.preventDefault(); editorRef.current?.redo(); }
+      else if (mod && k === "z") { ev.preventDefault(); onUndo(); }
+      else if (mod && k === "y") { ev.preventDefault(); onRedo(); }
       else if (mod && k === "m") { ev.preventDefault(); onNewSlide(); }
       else if (ev.key === "F5") { ev.preventDefault(); void onPresent(); }
       else if (ev.key === "Escape") {
@@ -868,8 +908,8 @@ export function App() {
     { label: "插入文本框", run: () => { ribbonCtx.onSk("文字", ".sk-tools"); }, disabled: !hasSkLabel(skRoot(), "文字", ".sk-tools") },
     { label: "插入图片", run: () => { ribbonCtx.onSk("图片", ".sk-tools"); }, disabled: !hasSkLabel(skRoot(), "图片", ".sk-tools") },
     { label: "插入矩形", run: () => { ribbonCtx.onSkMenu("形状", "矩形"); }, disabled: !hasSkMenu(skRoot(), "形状", "矩形") },
-    { label: "撤销 (Ctrl+Z)", run: () => editorRef.current?.undo() },
-    { label: "重做 (Ctrl+Y)", run: () => editorRef.current?.redo() },
+    { label: "撤销 (Ctrl+Z)", run: () => onUndo() },
+    { label: "重做 (Ctrl+Y)", run: () => onRedo() },
     { label: "属性面板", run: () => { setTaskTab("props"); setTaskOpen(true); } },
     { label: "动画窗格", run: () => { setTaskTab("anim"); setTaskOpen(true); } },
   ];
@@ -885,8 +925,8 @@ export function App() {
           <button onClick={onSave} title="保存 .ppjs (Ctrl+S)">保存</button>
           <button onClick={onReopen} title="重开（deck → .ppjs → deck 往返）">重开</button>
           <span className="sp-qat-sep" aria-hidden="true" />
-          <button onClick={() => editorRef.current?.undo()} title="撤销 (Ctrl+Z)">撤销</button>
-          <button onClick={() => editorRef.current?.redo()} title="重做 (Ctrl+Y)">重做</button>
+          <button onClick={() => onUndo()} title="撤销 (Ctrl+Z)">撤销</button>
+          <button onClick={() => onRedo()} title="重做 (Ctrl+Y)">重做</button>
           <button onClick={() => void onPresent()} title="放映 (F5，Esc 退出)">放映</button>
           {draftNotice && (
             <button onClick={() => void (async () => {
