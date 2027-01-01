@@ -365,3 +365,60 @@ body {
   background: var(--sp-surface);
   color: var(--sp-text);
 }
+
+/* v0.5.0 shell close three-way dialog + update badge */
+.sp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--sp-bg) 72%, transparent);
+}
+
+.sp-modal {
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border);
+  border-radius: 14px;
+  padding: 20px 24px;
+  min-width: 300px;
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--sp-gray-12) 30%, transparent);
+}
+
+.sp-modal h3 { margin: 0 0 8px; font-size: 16px; }
+.sp-modal p { margin: 0 0 16px; color: var(--sp-text-muted); font-size: 13px; }
+.sp-modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.sp-update-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface-2);
+  color: var(--sp-text);
+  cursor: pointer;
+}
+.sp-update-badge:hover { border-color: var(--sp-accent); }
+.sp-update-badge[data-state="available"],
+.sp-update-badge[data-state="downloading"],
+.sp-update-badge[data-state="ready-to-restart"] {
+  background: var(--sp-accent);
+  color: var(--sp-accent-text);
+  border-color: var(--sp-accent);
+}
+.sp-update-panel {
+  position: absolute;
+  right: 12px;
+  top: 44px;
+  z-index: 60;
+  width: 280px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--sp-gray-12) 26%, transparent);
+  font-size: 12px;
+}

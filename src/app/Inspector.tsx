@@ -77,7 +77,14 @@ function Check({ label, value, onCommit }: { label: string; value: boolean; onCo
   );
 }
 
-export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; updateElement?: (id: string, patch: Record<string, unknown>) => void; tick: number }) {
+export function Inspector({ snap, updateElement, tick, fonts = [], canImportFont = false, onImportFont }: {
+  snap: InspectorSnap;
+  updateElement?: (id: string, patch: Record<string, unknown>) => void;
+  tick: number;
+  fonts?: string[];
+  canImportFont?: boolean;
+  onImportFont?: () => void;
+}) {
   const [, force] = useState(0);
   useEffect(() => force(Math.random()), [tick]);
 
@@ -118,11 +125,35 @@ export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; 
       </Row>
 
       {!ppjsType && el.type === "text" && (
-        <Row label="字号/颜色">
-          <NumInput value={num(el.fontSize, 28)} onCommit={(v) => patch({ fontSize: v })} />
-          <input type="color" value={typeof el.color === "string" && /^#[0-9a-fA-F]{6}$/.test(el.color) ? el.color : "#000000"} onChange={(e) => patch({ color: e.target.value })} />
-          <TextInput value={String(el.fontFamily ?? "")} onCommit={(v) => patch({ fontFamily: v })} />
-        </Row>
+        <>
+          <Row label="字号/颜色">
+            <NumInput value={num(el.fontSize, 28)} onCommit={(v) => patch({ fontSize: v })} />
+            <input type="color" value={typeof el.color === "string" && /^#[0-9a-fA-F]{6}$/.test(el.color) ? el.color : "#000000"} onChange={(e) => patch({ color: e.target.value })} />
+          </Row>
+          <Row label="字体">
+            <select
+              aria-label="字体（仅真实安装/已内嵌）"
+              style={{ maxWidth: 190 }}
+              value={String(el.fontFamily ?? "")}
+              onChange={(e) => patch({ fontFamily: e.target.value })}
+            >
+              {fonts.length > 0 ? (
+                <>
+                  <option value="">系统默认 + 回退链</option>
+                  {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
+                  {String(el.fontFamily ?? "") && !fonts.includes(String(el.fontFamily)) && (
+                    <option value={String(el.fontFamily)}>{String(el.fontFamily)}（未安装，保存时回退）</option>
+                  )}
+                </>
+              ) : (
+                <option value={String(el.fontFamily ?? "")}>{String(el.fontFamily || "系统默认")}</option>
+              )}
+            </select>
+            {canImportFont && onImportFont && (
+              <button type="button" onClick={onImportFont} title="显式导入并内嵌本地字体（写入 .ppjs assets）">内嵌字体</button>
+            )}
+          </Row>
+        </>
       )}
       {!ppjsType && el.type === "shape" && (
         <Row label="填充/描边">

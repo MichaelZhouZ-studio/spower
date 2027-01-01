@@ -17,8 +17,17 @@ import { SlidekitPort } from "../anim/slidekitPort";
 import { PresentController } from "./presentController";
 import { getThemeStore, type ThemeStore } from "../theme/themeStore";
 import { ThemePanel } from "../theme/ThemePanel";
+import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
+  type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
-const APP_VERSION = "0.3.6";
+const APP_VERSION = "0.5.0";
+
+function injectFontFace(family: string, dataUri: string) {
+  const style = document.createElement("style");
+  style.dataset.spFont = family;
+  style.textContent = `@font-face { font-family: "${family.replace(/"/g, "")}"; src: url("${dataUri}"); }`;
+  document.head.appendChild(style);
+}
 
 type EditorHandle = {
   element: HTMLElement;
@@ -101,6 +110,19 @@ export function App() {
   const lastDeckRef = useRef<SlideKitDeck | null>(null);
   const assetsRef = useRef<Record<string, string>>({});
   const [status, setStatus] = useState("就绪");
+  // v0.5.0 shell capabilities (injected narrow port; kernel stays Tauri-free)
+  const shellRef = useRef<ShellPort>(webShellPort);
+  const capsRef = useRef<ShellCapabilities>(WEB_CAPABILITIES);
+  const deckToMergedRef = useRef<(() => PpjsDoc | null) | null>(null);
+  const draftTimerRef = useRef<number | undefined>(undefined);
+  const [caps, setCaps] = useState<ShellCapabilities>(WEB_CAPABILITIES);
+  const filePathRef = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  const [installedFonts, setInstalledFonts] = useState<FontInfo[]>([]);
+  const [embeddedFonts, setEmbeddedFonts] = useState<EmbeddedFont[]>([]);
+  const [closeAsk, setCloseAsk] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [ratio, setRatio] = useState<Ratio>("16:9");
   const [customWH, setCustomWH] = useState("2880x2160");
   const [uiTick, setUiTick] = useState(0);
@@ -215,6 +237,7 @@ export function App() {
     docMotionRef.current = { tokens: doc.motionTokens, facts: doc.motionFacts, seed: doc.motionSeed };
     syncAnimSurfaceRefs(doc, deck);
     setRatio(doc.ratio);
+    dirtyRef.current = false;
     setStatus(`${label}（${doc.slides.length} 页，${deck.width}×${deck.height}）`);
   }, [syncAnimSurfaceRefs]);
 
@@ -267,6 +290,14 @@ export function App() {
           }
           prevElementIdsRef.current.set(String(slide.id), ids);
         }
+        dirtyRef.current = true;
+        if (capsRef.current.desktop && draftTimerRef.current === undefined) {
+          draftTimerRef.current = window.setTimeout(() => {
+            draftTimerRef.current = undefined;
+            const doc = deckToMergedRef.current?.();
+            if (doc) void shellRef.current.saveDraft(serializeCanon(doc));
+          }, 2000);
+        }
         refresh();
       });
     };
@@ -308,7 +339,104 @@ export function App() {
     loadPpjsIntoEditor(doc, "新建空白文档");
   };
 
+  const knownFontsRef = useRef<Set<string>>(new Set());
+
+  /** Font not installed / not embedded → fall back to a real system font and write back. */
+  const applyFontFallback = useCallback((doc: PpjsDoc) => {
+    const known = knownFontsRef.current;
+    if (known.size === 0) return;
+    const fallback = known.has("Segoe UI") ? "Segoe UI" : [...known].sort()[0];
+    const editor = editorRef.current;
+    if (!editor) return;
+    let fixed = 0;
+    for (const slide of doc.slides) {
+      for (const el of slide.elements ?? []) {
+        const font = (el as { fontFamily?: unknown }).fontFamily;
+        if (typeof font === "string" && font.trim() && !known.has(font) && !font.includes(",")) {
+          editor.updateElement(String(el.id), { fontFamily: fallback });
+          fixed++;
+        }
+      }
+    }
+    if (fixed > 0) setStatus(`字体回退：${fixed} 处不存在字体已写回为 ${fallback}`);
+  }, []);
+
+  const openPath = useCallback(async (path: string) => {
+    const port = shellRef.current;
+    try {
+      const text = await port.readFile(path);
+      const doc = parseCanon(text);
+      const errors = validateDoc(doc).filter((i) => i.severity === "error");
+      if (errors.length > 0) throw new Error(`${errors[0].path}: ${errors[0].message}`);
+      loadPpjsIntoEditor(doc, `已打开 ${path.split(/[\\/]/).pop()}`);
+      filePathRef.current = path;
+      dirtyRef.current = false;
+      setDraftNotice(null);
+      applyFontFallback(doc);
+      await port.pushRecent(path, doc.title || path);
+      setRecent(await port.recentList());
+      await port.clearDraft();
+    } catch (e) {
+      // Bad file → return to blank home with a clear message (never half-load).
+      const starter = createStarterDeck("未命名演示文稿");
+      loadPpjsIntoEditor(starter, "已回首页（新建空白文档）");
+      filePathRef.current = null;
+      setStatus(`打开失败（已回首页）：${(e as Error).message}`);
+    }
+  }, [loadPpjsIntoEditor, applyFontFallback]);
+
+  // Shell bootstrap: narrow port injection, startup file, single instance, close handshake.
+  useEffect(() => {
+    let alive = true;
+    let offOpen: (() => void) | undefined;
+    let offClose: (() => void) | undefined;
+    void (async () => {
+      const port = await (window.__SPOWER_SHELL__ ?? Promise.resolve(webShellPort));
+      if (!alive) return;
+      shellRef.current = port;
+      const c = await port.getCapabilities();
+      if (!alive) return;
+      capsRef.current = c;
+      setCaps(c);
+      if (!c.desktop) return;
+      setRecent(await port.recentList());
+      const [fonts, embedded] = await Promise.all([port.listFonts(), port.listEmbeddedFonts()]);
+      if (!alive) return;
+      setInstalledFonts(fonts);
+      setEmbeddedFonts(embedded);
+      knownFontsRef.current = new Set([
+        ...fonts.map((f) => f.family),
+        ...embedded.map((f) => f.family),
+      ]);
+      for (const f of embedded) injectFontFace(f.family, f.dataUri);
+      offOpen = port.onOpenFile((p) => void openPath(p));
+      offClose = port.onCloseRequest(() => {
+        if (dirtyRef.current) setCloseAsk(true);
+        else void port.confirmClose();
+      });
+      const startup = await port.takeStartupFile();
+      if (startup) {
+        await openPath(startup);
+      } else if (await port.loadDraft()) {
+        setDraftNotice("检测到未保存草稿，可点击恢复");
+      }
+    })();
+    return () => {
+      alive = false;
+      offOpen?.();
+      offClose?.();
+      if (draftTimerRef.current !== undefined) window.clearTimeout(draftTimerRef.current);
+    };
+  }, [openPath]);
+
   const onOpen = () => {
+    if (caps.desktop) {
+      void (async () => {
+        const path = await shellRef.current.pickOpenFile();
+        if (path) await openPath(path);
+      })();
+      return;
+    }
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".ppjs,application/json";
@@ -335,14 +463,95 @@ export function App() {
     doc.motionTokens = docMotionRef.current.tokens ?? doc.motionTokens;
     doc.motionFacts = docMotionRef.current.facts ?? doc.motionFacts;
     doc.motionSeed = docMotionRef.current.seed ?? doc.motionSeed;
+    const mergedAssets = doc.assets ?? (doc.assets = {});
+    for (const [k, v] of Object.entries(assetsRef.current)) {
+      // Explicitly embedded fonts ride in .ppjs assets (data URI), no schema change.
+      if (k.startsWith("font:") && !(k in mergedAssets)) mergedAssets[k] = v;
+    }
     return mergeStepsIntoDoc(doc, animHistRef.current);
   }, []);
+  deckToMergedRef.current = deckToMergedDoc;
+
+  /** Three-stage save chain: validate → render/compile check → atomic replace + read-back. */
+  const saveToPath = useCallback(async (path: string): Promise<boolean> => {
+    const doc = deckToMergedDoc();
+    if (!doc) { setStatus("没有可保存的文档"); return false; }
+    const issues = validateDoc(doc);
+    const errors = issues.filter((i) => i.severity === "error");
+    if (errors.length > 0) {
+      setStatus(`无法保存：${errors.length} 个校验错误，第一个：${errors[0].path}: ${errors[0].message}`);
+      return false;
+    }
+    const canonical = serializeCanon(doc);
+    try {
+      toSlideKit(parseCanon(canonical)); // render/compile check before touching disk
+    } catch (e) {
+      setStatus(`渲染校验失败，已取消保存：${(e as Error).message}`);
+      return false;
+    }
+    if (!capsRef.current.desktop) {
+      const err = downloadPpjs(doc, path);
+      setStatus(err ?? `已保存 .ppjs（校验通过，canonical 序列化）`);
+      return err === null;
+    }
+    const port = shellRef.current;
+    try {
+      let old = "";
+      try { old = await port.readFile(path); } catch { /* new file: no snapshot */ }
+      if (old) await port.snapshotBeforeSave(path, old);
+      const res = await port.atomicWrite(path, canonical);
+      if (!res.readBackEqual) { setStatus("保存失败：写后读回比对不一致"); return false; }
+      filePathRef.current = path;
+      dirtyRef.current = false;
+      setDraftNotice(null);
+      await port.clearDraft();
+      await port.pushRecent(path, doc.title || path);
+      setRecent(await port.recentList());
+      setStatus(`已保存 ${path.split(/[\\/]/).pop()}（${res.bytes} 字节，原子替换 + 读回一致）`);
+      return true;
+    } catch (e) {
+      setStatus(`保存失败：${(e as Error).message}`);
+      return false;
+    }
+  }, [deckToMergedDoc]);
 
   const onSave = () => {
+    if (caps.desktop) {
+      void (async () => {
+        let target = filePathRef.current;
+        if (!target) {
+          const doc = deckToMergedDoc();
+          const name = `${(doc?.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`;
+          target = await shellRef.current.pickSavePath(name);
+          if (!target) return setStatus("已取消另存");
+        }
+        await saveToPath(target);
+      })();
+      return;
+    }
     const doc = deckToMergedDoc();
     if (!doc) return setStatus("没有可保存的文档");
     const err = downloadPpjs(doc, `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`);
     setStatus(err ?? "已保存 .ppjs（校验通过，canonical 序列化）");
+  };
+
+  const onImportFont = () => {
+    void (async () => {
+      const picked = await shellRef.current.pickFontFile();
+      if (typeof picked !== "string") return;
+      try {
+        const embedded = await shellRef.current.importFont(picked);
+        injectFontFace(embedded.family, embedded.dataUri);
+        assetsRef.current[`font:${embedded.family}`] = embedded.dataUri;
+        knownFontsRef.current.add(embedded.family);
+        setEmbeddedFonts((prev) => [...prev.filter((f) => f.family !== embedded.family), embedded]);
+        const sel = snapRef.current.selected[0];
+        if (sel) editorRef.current?.updateElement(sel, { fontFamily: embedded.family });
+        setStatus(`已显式内嵌字体 ${embedded.family}（写入 .ppjs assets，体积与授权由用户确认）`);
+      } catch (e) {
+        setStatus(`字体导入失败：${(e as Error).message}`);
+      }
+    })();
   };
 
   const onReopen = () => {
@@ -470,9 +679,31 @@ export function App() {
         <button onClick={onOpen}>打开 .ppjs</button>
         <button onClick={onSave}>保存 .ppjs</button>
         <button onClick={onReopen}>重开</button>
+        {caps.desktop && recent.length > 0 && (
+          <select
+            aria-label="最近文件"
+            value=""
+            onChange={(e) => { if (e.target.value) void openPath(e.target.value); }}
+          >
+            <option value="">最近文件…</option>
+            {recent.map((r) => <option key={r.path} value={r.path}>{r.title} · {r.path.split(/[\\/]/).pop()}</option>)}
+          </select>
+        )}
+        {draftNotice && (
+          <button onClick={() => void (async () => {
+            const text = await shellRef.current.loadDraft();
+            if (!text) return;
+            try {
+              const doc = parseCanon(text);
+              loadPpjsIntoEditor(doc, "已恢复草稿");
+              setDraftNotice(null);
+            } catch (e) { setStatus(`草稿损坏：${(e as Error).message}`); }
+          })()}>{draftNotice}</button>
+        )}
         <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
         <span className="sp-status" title={status}>{status}</span>
         <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
+        {/* v0.5.0 Step 3: update badge will mount next to the version. */}
         <span className="sp-theme-anchor" ref={themeAnchorRef}>
           <button
             className="sp-theme-btn"
@@ -503,7 +734,42 @@ export function App() {
           setUiTick((t) => t + 1);
         }}
       />
-      <Inspector snap={snapRef.current} updateElement={editorRef.current?.updateElement} tick={uiTick} />
+      <Inspector
+        snap={snapRef.current}
+        updateElement={editorRef.current?.updateElement}
+        tick={uiTick}
+        fonts={[...installedFonts.map((f) => f.family), ...embeddedFonts.map((f) => f.family)]}
+        canImportFont={caps.desktop}
+        onImportFont={onImportFont}
+      />
+      {closeAsk && (
+        <div className="sp-modal-backdrop" role="dialog" aria-modal="true" aria-label="保存并关闭">
+          <div className="sp-modal">
+            <h3>文档尚未保存</h3>
+            <p>要保存修改后再关闭吗？</p>
+            <div className="sp-modal-actions">
+              <button onClick={() => void (async () => {
+                let target = filePathRef.current;
+                if (!target) {
+                  const doc = deckToMergedDoc();
+                  target = await shellRef.current.pickSavePath(`${(doc?.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`);
+                }
+                if (!target) return;
+                if (await saveToPath(target)) {
+                  setCloseAsk(false);
+                  await shellRef.current.confirmClose();
+                }
+              })()}>保存</button>
+              <button onClick={() => {
+                setCloseAsk(false);
+                dirtyRef.current = false;
+                void shellRef.current.confirmClose();
+              }}>不保存</button>
+              <button onClick={() => setCloseAsk(false)}>取消</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

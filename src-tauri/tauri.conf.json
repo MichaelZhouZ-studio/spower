@@ -54,6 +54,14 @@
     "homepage": "https://github.com/MichaelZhouZ-studio/spower",
     "license": "MIT",
     "shortDescription": "Plaintext single-file slide format editor",
+    "fileAssociations": [
+      {
+        "ext": ["ppjs"],
+        "name": "SPower Slide Document",
+        "description": "SPower .ppjs plaintext slide document",
+        "mimeType": "application/json"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
