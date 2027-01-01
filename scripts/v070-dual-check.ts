@@ -18,6 +18,8 @@ const PNG_1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 
 function buildBasicDeck() {
   const d = createStarterDeck("v0.7.0 基本项双列验收") as unknown as Record<string, unknown>;
+  // Stable docId keeps the generated fixture diff-free across verification runs.
+  d.docId = "v070-dual-fixture";
   d.masters = [{
     id: "m1", name: "默认母版", background: "#203040",
     layouts: [
