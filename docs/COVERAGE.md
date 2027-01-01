@@ -274,6 +274,8 @@
 ### 2.2 v0.4.0 exportBehavior 表 → 区 2 预定级映射（v0.5.0 Step 0 登记，不改导出代码）
 
 > 来源：`docs/reports/v0.4.0.md` §4（10 行逐条）。三档映射：`native → carried` / `approximated → approximated` / `json-only → dropped`。**v0.5.0 不兑现任何字段**；v0.6.0 按 `native → approximated → json-only` 顺序兑现，其中 json-only 走**原样保留块、丢得可见**（无静默降级）。共 7 条进入预定级（5 dropped + 2 approximated），3 条为结构/运行时 n/a 不进保真分母。
+>
+> **v0.6.0 实际兑现回填**：逐条兑现见 `src/pptx/export-behavior-map.ts` `EXPORT_BEHAVIOR_TABLE`（10 行，顺序 1 native → 2 approximated → 3 json-only），实测 `npx tsx scripts/timing-ledger-verify.ts` → `TIMING_LEDGER_OK=true`、`tableRows=10`、`carried=28 / approximated=11 / dropped=42`、`missingEvidence=[]`；`npx tsx scripts/pptx-verify.ts` → 三 fixture `diffPaths=0`、`validateErrors=0`、`PPTX_VERIFY_OK=true`。`transition.morph` 实装为 `APPROXIMATED`（`<p14:morph>` 近似，需 PowerPoint 2019+），未越级宣称 native；组 `id` 走 `DROP_GROUP_NODE_ID` 进 `PPTX_RAW`。原行「v0.6.0 可升 native」为 v0.5.0 Step 0 的预定口径，实际按 §4 表兑现为 approximated 并在此明示偏差。
 
 | v0.4.0 §4 项 | exportBehavior | 区 2 预定级 | v0.6.0 兑现顺序与口径 |
 |---|---|---|---|
@@ -337,6 +339,18 @@
 | F63 / F64 | 四表面同源 / settled frame 延伸到编辑态 | `src/export/staticSlide.ts` + `src/app/surfaces.ts` + `src/app/presentController.ts`；编辑选中仅改 Moveable 层 | v0.5.5 验证 | `WYSIWYG_EVIDENCE_OK.sameSource`、`bench.mjs` 四项、`anim-evidence.ts` |
 
 > 参考线 / 标尺 / 选择窗格独立面板、网格线、均匀分布增强仍按区 1 挂在 v0.7.0 / v0.8.0，本轮仅沿用 SlideKit 既有吸附与对齐能力，不虚构新入口。
+
+### 3.6 v0.6.0 回填：交付双出口（快照数字口径保持 v0.3.5 不变，重算留到 v0.7.0 / v0.8.0）
+
+| F / 场景编号 | 涉及项 | 实现位置 | 对应版本 | 验证方式 | PPTX 往返状态 |
+|---|---|---|---|---|---|
+| F04 / A1 | 新建页 + 占位符单步撤销事务 | `src/app/undoGroup.ts` `CompoundTx` + `src/app/App.tsx` capture-phase `onUndo/onRedo` | v0.6.0 Step 0 | `tests/newslide-undo.test.ts`；`DIST_EVIDENCE_OK.singleStepUndo.ok=true`；`spctl diff v1 v2` = 1 处 | n/a（编辑器撤销路径）；`spctl diff` 不回退 |
+| F18 / F50 / F63 | 自包含 `.ppjs.html` 单文件分发、保存只换 `#spower-doc` 块 | `src/ppjshtml/contract.ts`、`src/ppjshtml/pack.ts`、`src/app/embeddedDoc.ts`、`vite.single.config.ts` | v0.6.0 Step 1 / Step 4 | `tests/ppjs-html.test.ts`；`DIST_EVIDENCE_OK=true`（`shellPrefixIdentical=true`、`blockHasRawLt=false`、`embeddedCanonMatchesSource=true`） | 与源 `.ppjs` canon 字节一致；pack→unpack→pack 稳定 |
+| F18 / F61 | PPTX 静态几何/元素级双向互转（7 类元素 + 占位符 + `PPTX_RAW` 原样透传） | `src/pptx/zip.ts`、`ooxml.ts`、`ledger.ts`、`convert.ts`；2160→EMU `3175` | v0.6.0 Step 2 | `tests/pptx-bidirectional.test.ts`；`scripts/pptx-verify.ts` → `PPTX_VERIFY_OK=true`，三 fixture `diffPaths=0`、`validateErrors=0` | carried / approximated / dropped 三级台账 + `docProps/custom.xml` `SPOWER_PPTX_RAW`，无静默丢；导入不支持项可见登记 |
+| F46 / F47 / F48 / B2 | `<p:timing>` native 同构注入 + 10 行 exportBehaviour 兑现 | `src/pptx/timing.ts`、`src/pptx/export-behavior-map.ts`、`scripts/timing-ledger-verify.ts` | v0.6.0 Step 3 | `tests/timing-ledger.test.ts`；`TIMING_LEDGER_OK=true`、`tableRows=10`、`carried=28/approximated=11/dropped=42`；`bench4 pixelCompared=true` | native 同构进 `<p:timing>`；approximated 带稳定 code/source/explanation；json-only 明确 dropped 走 `PPTX_RAW`；no-downgrade 守住 |
+| 更新入口 | `.ppjs.html` 分发态签名自更新（仅签名代码通道） | `src/ppjshtml/signing.ts`、`publicKey.ts`、`src/app/DistUpdatePanel.tsx`、`scripts/release-channel.ts` | v0.6.0 Step 4 | `tests/dist-update.test.ts`；`REHEARSAL_OK=true` 10/10（正例 4 + 五类拒收 + 离线硬阻断） | n/a（代码通道）；splice 后文档 canon 逐字节不变，旧文件留作回滚 |
+
+> 快照数字（区 1 基本 11/41、高级 2/19；区 2 99 条探针计数）**继续保持 v0.3.5 基线不变**；本表只回填实现位置、版本、验证方式与 PPTX 往返状态，重算留到 v0.7.0 / v0.8.0 冲刺轮。参考线 / 标尺 / 选择窗格、母版 / 版式整体、Skill 文档包（`SKILL.md`/`agents.md`/`llms.txt`/`window.spower.loadDoc`）仍按原口径归 v0.7.0 / v0.9.0，本轮不前置。
 
 ## 区 4 · 特色功能区（通俗版六场景 · 验收条目）
 

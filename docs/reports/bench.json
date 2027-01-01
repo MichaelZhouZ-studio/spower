@@ -5,7 +5,7 @@
     "platform": "win32 10.0.26300 (x64)",
     "cpu": "AMD Ryzen 9 8945HX with Radeon Graphics        ",
     "cpuCount": 32,
-    "date": "2027-01-01T07:23:12.535Z",
+    "date": "2027-01-01T08:00:39.145Z",
     "playwright": "playwright-core channel msedge (local Edge, no browser download)"
   },
   "invoke": "node scripts/bench.mjs",
@@ -23,13 +23,13 @@
     "elements": 500,
     "errors": 0,
     "warnings": 0,
-    "medianMs": 5.59,
+    "medianMs": 3.46,
     "runsMs": [
-      4.74,
-      6.12,
-      5.59,
-      5.04,
-      5.61
+      3.36,
+      4.27,
+      3.78,
+      2.92,
+      3.46
     ],
     "note": "网页面首屏可交互另在浏览器侧实测（browserFirstScreen）。对照口径：OOXML 需解 ZIP + 解析 2493 行级复杂度的部件树（Casual Slides pptx-import.ts）。",
     "browserFirstScreen": {
@@ -42,13 +42,13 @@
     "status": "ok",
     "metric": "node: read -> parseCanon -> set slides[2].elements[1].fontSize 84->86 -> serializeCanon -> write file",
     "scenario": "A1 / A3",
-    "medianMs": 8.68,
+    "medianMs": 7.08,
     "runsMs": [
-      19.39,
-      13.95,
-      8.68,
-      7.07,
-      5.95
+      12.32,
+      9.98,
+      7.08,
+      6.64,
+      5.98
     ],
     "writeBytes": 228734,
     "sourceFileBytes": 228734,
@@ -74,7 +74,7 @@
     "metric": "node + local Edge: renderExportHtml(doc) static HTML -> page.pdf; measure ms + check animation scripts",
     "scenario": "B1 / B3",
     "pages": 100,
-    "pdfMs": 164.04,
+    "pdfMs": 123.12,
     "pdfBytes": 351876,
     "exportHtmlBytes": 183438,
     "exportHtmlScriptTags": 0,

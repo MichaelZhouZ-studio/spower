@@ -1,7 +1,7 @@
 /**
  * One-shot browser evidence for v0.6.0 .ppjs.html distribution (real Edge, zero network).
  *   npx vite build --config vite.single.config.ts
- *   npx tsx src/dist/pack.ts pack tests/fixtures/anim-nested.ppjs tests/out/anim-nested.ppjs.html
+ *   npx tsx src/ppjshtml/pack.ts pack tests/fixtures/anim-nested.ppjs tests/out/anim-nested.ppjs.html
  *   npx tsx scripts/dist-evidence.ts
  *
  * Writes tests/out/ui/evidence-dist.json + dist-single-open.png.
@@ -10,7 +10,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseCanon, serializeCanon } from "../src/canon";
-import { readEmbeddedJson, unpackDocument } from "../src/dist/pack";
+import { readEmbeddedJson, OPEN_TAG } from "../src/ppjshtml/contract";
+import { unpackDocument } from "../src/ppjshtml/pack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(here, "../tests/out/ui");
@@ -104,8 +105,8 @@ async function run(browser: import("playwright-core").Browser): Promise<void> {
     const fs = await import("node:fs");
     const savedHtml = fs.readFileSync(saved, "utf8");
     const savedBlock = readEmbeddedJson(savedHtml);
-    const shellBefore = (await fs.promises.readFile(PACKED, "utf8")).split('<script id="spower-doc" type="application/json">')[0];
-    const shellAfter = savedHtml.split('<script id="spower-doc" type="application/json">')[0];
+    const shellBefore = (await fs.promises.readFile(PACKED, "utf8")).split(OPEN_TAG)[0];
+    const shellAfter = savedHtml.split(OPEN_TAG)[0];
     out.save = {
       downloaded: true,
       shellPrefixIdentical: shellBefore === shellAfter,
@@ -118,7 +119,9 @@ async function run(browser: import("playwright-core").Browser): Promise<void> {
 
   out.DIST_EVIDENCE_OK = out.boot.hasDataBlock && out.boot.blockHasRawLt === false &&
     out.embeddedCanonMatchesSource === true && out.singleStepUndo.ok === true &&
-    out.themeNeverInDoc === true && out.present === true && errors.length === 0 && failedUrls.length === 0;
+    out.themeNeverInDoc === true && out.present === true &&
+    out.save.shellPrefixIdentical === true && out.save.blockEscaped === true &&
+    out.save.unpackValid === true && errors.length === 0 && failedUrls.length === 0;
   writeFileSync(resolve(OUT, "evidence-dist.json"), JSON.stringify(out, null, 2), "utf8");
   console.log(JSON.stringify(out, null, 2));
   if (!out.DIST_EVIDENCE_OK) process.exitCode = 1;

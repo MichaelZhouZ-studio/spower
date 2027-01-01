@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+交付双出口：`.ppjs.html` 自包含打包 + `.pptx` 静态几何/元素级双向互转 + `<p:timing>` 动画注入 + `.ppjs.html` 分发态签名自更新。**无 `.ppjs` schema 变更（`version: 1` 不变，未知字段保留）、主题偏好不进 `.ppjs`、Skill 文档包仍压到 v0.9.0、桌面 Tauri updater 通道与 CI 配置未改。** 本轮不启动 release、不推远端 tag、不触发 CI。
+
+### Added / Changed
+
+- **Step 0 · 单步撤销事务**：`src/app/undoGroup.ts` 指纹守护 `CompoundTx`，合并 SlideKit `addSlide` + 两次 `addElement` 的多笔原子历史为一次 Ctrl+Z / Ctrl+Y；所有撤销重做入口统一走复合事务并升级为 capture-phase 快捷键（`tests/newslide-undo.test.ts`）。
+- **Step 1 · `.ppjs.html` 自包含分发**：`src/ppjshtml/contract.ts` / `pack.ts`（pack / unpack / shell / verify）+ `src/app/embeddedDoc.ts` + `vite.single.config.ts`；唯一明文 `#spower-doc` JSON 块、所有 `<` 转义 `\u003c`、`data-shell-contract` 精确保存 chrome/tail 字节、保存只换数据块；零安装零登录零网络可看可改可演示；主题偏好仅存 `localStorage`。
+- **Step 2 · PPTX 双向互转**：`src/pptx/zip.ts`（依赖-free ECMA-376 ZIP）、`ooxml.ts`（2160 基准 → EMU `3175` 线性换算，text/shape/image/table/chart/media/svg 7 类元素）、`ledger.ts`（carried / approximated / dropped 三级台账）、`convert.ts`（`docProps/custom.xml` `SPOWER_PPTX_RAW` 原样透传，支持路径精确还原）；路径 B 四类元素与占位符可进可出，导入简化项显示兼容性说明，不静默吞。
+- **Step 3 · `<p:timing>` 与 exportBehavior 兑现**：`src/pptx/timing.ts` native 同构注入（trigger 对齐 clickEffect / withEffect / afterEffect，merge-safe），`export-behavior-map.ts` 按 `native → approximated → json-only` 顺序逐条兑现 v0.4.0 §4 十行映射；非 carried 项带稳定 code / source / explanation，json-only 明确 dropped 并进原样保留块；PPTX-safe 12 效果词表与 no-downgrade（`bad-unknown-effect` 继续拒绝）未绕过。
+- **Step 4 · `.ppjs.html` 签名自更新通道**：`src/ppjshtml/signing.ts` / `publicKey.ts`、`src/app/DistUpdatePanel.tsx`、`scripts/release-channel.ts`；ECDSA P-256 / SHA-256 验签、裸 GET 静态 manifest、零标识符、`version > APP_VERSION` 防降级重放、sha256 pin、`#spower-doc` 结构门禁（拒绝自我闭合/注入脚本）、splice 进新壳输出新文件而旧文件原样留作回滚、离线硬阻断、按需检查默认关闭自动联网；私钥仅本机 `~/.spower/release-key.json`，不进仓库/CI；五类负例脚本级排练通过（真实四类拒收关账留 v1.0.0）。
+
+### Invariants
+
+- `.ppjs` 格式 7 条不变量、三档比例与线性缩放、PPTX-safe 效果词表与 no-downgrade、settled frame、C1 双源一致性、内核零 Tauri import、9 圆形控制点 + 旋转手柄与真实占位符全部不回退。
+- `npm test 172/172`（153 基线 + 19 本轮新增）、`npx tsc --noEmit`、`npm run build`、`cargo test 4/4`、带签名 `tauri build`（产物在 `C:/spower-target`）、`bench` 四项（`pixelCompared=true`）、`theme-contrast failures:0`、`DIST/PPTX/TIMING/RELEASE/WYSIWYG/LAYOUT/SHELL/UPDATE/ANIM/THEME` 留证全绿；`spctl validate minimal` = `OK, 0 problems`、canon 幂等、`spctl diff v1 v2` 仅一处。
+- `docs/COVERAGE.md` 回填实现位置 / 版本 / 验证方式 / PPTX 往返状态，快照数字口径保持 v0.3.5 不变、重算留到 v0.7.0 / v0.8.0；远端默认分支仍指 `refs/heads/v0.2.0`、`TAURI_SIGNING_PRIVATE_KEY` Secret 未确认；tag `v0.6.0` 仅本地、未推远端、CI 未触发、release 未启动。
+
 ## [0.5.5] - 2027-01-01
 
 WYSIWYG 与直接图形化编辑。**无 `.ppjs` schema 变更、无新依赖（Moveable/Selecto 用 SlideKit 已内置）、主题偏好不进 `.ppjs`、exportBehavior 本轮不兑现、Skill 文档包仍压到 v0.9.0。** 本轮不启动 release、不推远端 tag、不触发 CI。
