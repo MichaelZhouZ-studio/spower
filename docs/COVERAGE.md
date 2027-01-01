@@ -271,6 +271,23 @@
 | 任意 `seek(t)` | 引擎公共 API，纯函数求帧 | PowerPoint 无对应（运行时能力） | n/a（引擎能力） | 支撑 B2 场景（bench4 pixelCompared: true） |
 | transition `morph` | 稳定 id 自动配对 | PowerPoint 原生有 morph 转场 | approximated（本轮无导出器；v0.6.0 可映射 `<p14:morph option="byObject">` → native） | 无对应探针行（K 组外）；随 F40 走 |
 
+### 2.2 v0.4.0 exportBehavior 表 → 区 2 预定级映射（v0.5.0 Step 0 登记，不改导出代码）
+
+> 来源：`docs/reports/v0.4.0.md` §4（10 行逐条）。三档映射：`native → carried` / `approximated → approximated` / `json-only → dropped`。**v0.5.0 不兑现任何字段**；v0.6.0 按 `native → approximated → json-only` 顺序兑现，其中 json-only 走**原样保留块、丢得可见**（无静默降级）。共 7 条进入预定级（5 dropped + 2 approximated），3 条为结构/运行时 n/a 不进保真分母。
+
+| v0.4.0 §4 项 | exportBehavior | 区 2 预定级 | v0.6.0 兑现顺序与口径 |
+|---|---|---|---|
+| 组级 `trigger` | json-only | dropped | 第 3 批：导出时按节点级 withPrevious/afterPrevious 展开，原样保留块不丢 |
+| `when`（step 与 action） | json-only | dropped | 第 3 批：导出时刻求值后烘焙，原样保留块不丢 |
+| `motionTokens`（deck） | json-only | dropped | 第 3 批：解析为具体 ms，原样保留块不丢 |
+| `durationMs/delayMs` 引用 `"motion.*"` | json-only | dropped | 第 3 批：随 tokens 解析，原样保留块不丢 |
+| `motionFacts` / `motionSeed`（deck） | json-only | dropped | 第 3 批：条件求值环境，原样保留块不丢 |
+| 组级 `delayMs` | approximated | approximated | 第 2 批：扁平两层 PPT 可表达（与上一动画同时 + 延迟） |
+| `transition.type: "morph"` | approximated | approximated（随 F40，v0.6.0 可升 native） | 第 2 批：映射 `<p14:morph option="byObject">` |
+| 组 `parallel/sequence` 节点 `id` | n/a（结构字段） | 不计入保真分级 | 扁平化 baked 序列按结构近似，id 进原样保留块 |
+| 配方（recipes） | n/a（编辑器内核资产，无 doc 字段） | 不计入保真分级 | 展开结果按各自效果口径（carried/approximated） |
+| 任意 `seek(t)` | n/a（引擎运行时能力） | 不计入保真分级 | 支撑 B2；非导出字段 |
+
 ## 区 3 · 已知偏差与口径（含 v0.3.0 六条偏差归档）
 
 ### 3.1 v0.3.0 六条偏差（归档自 docs/reports/v0.3.0.md §6）
@@ -295,10 +312,21 @@
 - **效果词表只取 PPTX-safe 交集**：不为凑覆盖率把 web-only 效果算达标；未知 effect 拒绝不降级（v0.3.0 no-downgrade）。
 - **主题偏好不进 `.ppjs`**：应用 UI 主题（浅色/深色/液态玻璃等，v0.3.6）是应用偏好，不作为幻灯片数据写进 `.ppjs`；`.ppjs` 的 `theme` 字段是幻灯片自身配色（文档内容），两者不得混淆。
 - 覆盖率数字必须按区 1 逐项数出来，不估算、不粉饰；「不做」不进分母；读不到的项标「待核」并计入分母说明。
+- **更新入口轮次登记（v0.5.0 Step 0）**：v0.5.0 = Tauri 2 桌面壳软件本体更新入口；v0.6.0 = `.ppjs.html` 分发态签名自更新；v1.0.0 = 四类拒收（篡改 payload / 跨 app 签名 / 降级重放 / 翻转字节）关账。三类脚本级拒收在 v0.5.0 Step 3 先做。
+
+### 3.4 v0.4.0 三条偏差归档（登记自 docs/reports/v0.4.0.md §7）
+
+| # | 偏差 | 原因 / 处置 |
+|---|---|---|
+| D-1 | 配方在编辑器应用时展开为具体序列，而非 doc 存配方引用 + 调度时展开 | C1 双源一致性平凡保持、PPTX-safe 词表不被配方名绕过、窗格可直接编辑展开结果；配方库仍是 kernel 资产（`src/anim/recipes/`） |
+| D-2 | 组节点沿用 `actions[]` 而非 `children[]` | v0.1.0 类型预留即此名（与 TLDraw-Present 同名），附加式兼容优先 |
+| D-3 | easing 词表未扩（tinyfly 的 elastic/bounce/steps 未引入） | PPTX-safe 交集纪律：词表只取 PowerPoint 能表达的；若 v0.6.0+ 需要，以判别联合对象扩展（参考 tinyfly 表示法） |
+
+**未解决项继续挂账**：「组内总时长 > 页面停留」lint 因 `.ppjs` 无 autoAdvance / 页面停留数据源暂缺，**不发明字段**。
 
 ## 区 4 · 特色功能区（通俗版六场景 · 验收条目）
 
-**版本主线**：A 对应 **v0.1.0 底座 → v0.3.0 字段级 diff → v0.4.0 参数化 → v0.9.0 Skill 合流 → v1.0.0 关账**；B 对应 **v0.2.0 settled frame 纪律 → v0.3.0 引擎 → v1.0.0 关账**。
+**版本主线**：A 对应 **v0.1.0 底座 → v0.3.0 字段级 diff → v0.4.0 参数化 → v0.9.0 Skill 合流 → v1.0.0 关账**；B 对应 **v0.2.0 settled frame 纪律 → v0.3.0 引擎 → v1.0.0 关账**；**桌面壳更新入口**对应 **v0.5.0 桌面通道 → v0.6.0 `.ppjs.html` 签名自更新 → v1.0.0 四类拒收关账**。
 
 | 场景 | 验收说明 | 对应版本 | 跑哪条命令/脚本 | 期望结果 |
 |---|---|---|---|---|
