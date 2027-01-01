@@ -152,6 +152,22 @@ body {
   display: inline-flex;
 }
 
+.sp-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* live indicator: follows the resolved accent/mode through tokens */
+.sp-theme-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--sp-border-strong);
+  background: linear-gradient(135deg, var(--sp-accent-solid) 0 50%, var(--sp-bg) 50% 100%);
+}
+
 .sp-theme-popover {
   position: absolute;
   top: calc(100% + 8px);

@@ -68,6 +68,7 @@ export function App() {
   const themeStoreRef = useRef<ThemeStore | null>(null);
   if (!themeStoreRef.current) themeStoreRef.current = getThemeStore();
   const [themeOpen, setThemeOpen] = useState(false);
+  const themeAnchorRef = useRef<HTMLSpanElement>(null);
   // Theme hangs off data-sp-* attributes on <html> (CSS variables only).
   // Switching it never touches the deck and never rebuilds the editor.
   useEffect(() => {
@@ -75,6 +76,23 @@ export function App() {
     store.start();
     return () => store.stop();
   }, []);
+  // Popover dismissal: Esc or click/tap outside the anchor.
+  useEffect(() => {
+    if (!themeOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setThemeOpen(false);
+    };
+    const onPointer = (ev: PointerEvent) => {
+      const root = themeAnchorRef.current;
+      if (root && !root.contains(ev.target as Node)) setThemeOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, [themeOpen]);
   const editorRef = useRef<EditorHandle | null>(null);
   const lastDeckRef = useRef<SlideKitDeck | null>(null);
   const assetsRef = useRef<Record<string, string>>({});
@@ -443,7 +461,7 @@ export function App() {
         <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
         <span className="sp-status" title={status}>{status}</span>
         <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
-        <span className="sp-theme-anchor">
+        <span className="sp-theme-anchor" ref={themeAnchorRef}>
           <button
             className="sp-theme-btn"
             onClick={() => setThemeOpen((o) => !o)}
@@ -452,6 +470,7 @@ export function App() {
             aria-label="外观设置"
             title="外观：皮肤 / 浅深模式"
           >
+            <span className="sp-theme-dot" aria-hidden="true" />
             ◐ 外观
           </button>
           {themeOpen && <ThemePanel store={themeStoreRef.current} onClose={() => setThemeOpen(false)} />}
