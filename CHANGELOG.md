@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2027-01-01
+
+WYSIWYG 与直接图形化编辑。**无 `.ppjs` schema 变更、无新依赖（Moveable/Selecto 用 SlideKit 已内置）、主题偏好不进 `.ppjs`、exportBehavior 本轮不兑现、Skill 文档包仍压到 v0.9.0。** 本轮不启动 release、不推远端 tag、不触发 CI。
+
+### Added / Changed
+
+- **直接图形化编辑视觉**：`src/theme/app.css` 将 SlideKit 内置 Moveable 的控制点由 2px 圆角方点改为 PowerPoint 式圆形 8 控制点 + 顶部圆形旋转手柄（主题橙描边，4K fit 缩放下仍清晰），只覆盖 `moveable-` 节点、不加到目标元素；拖移/缩放/旋转、吸附参考线、多选、对齐分布、锁定、双击就地文本编辑沿用 SlideKit 既有能力，不重写、不新引依赖。
+- **属性面板 ↔ 直接操作双向同步**：两者写同一 `SlideKit store` 撤销栈；新增 `tests/direct-edit.test.ts` 防 v0.3.0 `AnimHistory.apply` 同类「非手势分支不写回 live state」bug，验证单处精确 diff、canon 幂等、未知字段保留。
+- **真实占位符**：新建空白文档与新建页给「单击此处添加标题」+「单击此处添加副标题」两个真实 `.ppjs` 文本元素（`src/model.ts` `placeholderElements`，4K 2160 基准线性缩放，符合 4K 字号 floor）；双击就地编辑前清空提示文本并写入 `.ppjs`，通过 SlideKit 公共 `addSlide` / `addElement` 创建，不重建编辑器、不改 schema。
+- **路径 B 可选中性验证**：table/chart/media/svg 注入宿主可被选中并有 9 个控制点，右侧属性面板显示扩展字段，拖移/缩放写回原始 `.ppjs` 元素；双向往返结构 diff = 0、未知字段不丢、`validateDocument` 收货（`tests/path-b-direct.test.ts`）。
+
+### Invariants
+
+- 测试 `153/153`（139 基线 + 14 新增）、`cargo test 4/4`、`tsc` 干净、`npm run build`、带签名 `tauri build`（产物仍在 `C:/spower-target`）、`bench` 四项（`pixelCompared=true`）、`theme-contrast failures:0`、`LAYOUT_EVIDENCE_OK`、`SHELL/UPDATE/ANIM/WYSIWYG` 留证均通过。
+- 远端默认分支仍指 `refs/heads/v0.2.0`、`TAURI_SIGNING_PRIVATE_KEY` Secret 未确认；tag `v0.5.5` 仅本地、未推远端、CI 未触发、release 未启动。
+
 ## [0.5.0] - 2027-01-01
 
 Tauri 2 薄壳 + 软件本体更新入口（桌面通道）。**无 `.ppjs` schema 变更、主题偏好不进 `.ppjs`、exportBehavior 本轮不兑现（v0.6.0 按 native → approximated → json-only 顺序）、Skill 文档包仍压到 v0.9.0。**

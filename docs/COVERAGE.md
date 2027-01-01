@@ -324,6 +324,20 @@
 
 **未解决项继续挂账**：「组内总时长 > 页面停留」lint 因 `.ppjs` 无 autoAdvance / 页面停留数据源暂缺，**不发明字段**。
 
+### 3.5 v0.5.5 回填：WYSIWYG 与直接图形化编辑（快照数字口径保持 v0.3.5 不变，重算留到 v0.7.0 / v0.8.0）
+
+| F 编号 | 项 | 实现位置 | 对应版本 | 验证方式 |
+|---|---|---|---|---|
+| F04 | 撤销与重做（属性栏 ↔ 直接操作同一事务） | SlideKit `store.updateElements` / `updateElement` 统一 undo 栈 + `src/app/animStore.ts` `AnimHistory.apply` 非手势路径 | v0.5.5 | `tests/direct-edit.test.ts`；`WYSIWYG_EVIDENCE_OK` |
+| F06 | 母版、版式和占位符设计（占位符部分） | `src/model.ts` `placeholderElements` / `PLACEHOLDER_TITLE_TEXT` / `PLACEHOLDER_SUBTITLE_TEXT` + `src/app/App.tsx` `onNew` / `onNewSlide` / `onDblClickCapture` | v0.5.5 | `tests/placeholders.test.ts`；一次性留证 `placeholders.count=2`、双击清空提示并写入 `.ppjs`；母版整体仍属 v0.7.0 缺口 |
+| F10 | 字体、字号、颜色等文本样式 | `src/theme/app.css` 圆形控制点/边框；`src/app/Inspector.tsx` 同源数值 | v0.5.5 | `tests/direct-edit.test.ts`；`WYSIWYG_EVIDENCE_OK.inspectorChanged=true` |
+| F19 / F22 | 图片、形状直接拖移/缩放/旋转 | SlideKit 内置 Moveable（8 方向 + 旋转手柄，`src/theme/app.css` 圆形化，前缀纪律）；不改包 | v0.5.5 | `tests/direct-edit.test.ts`；一次性留证 `directions=8, rotation=1, circular=true` |
+| F24 | 对齐、分布、吸附、锁定、多选 | SlideKit 内置 Selecto + Moveable snappable（`snapThreshold:6`）/ guidelines；沿用不重写 | v0.1.0 / v0.5.5 视觉 | `docs/reports/v0.5.5.md` §4 源码依据与偏差（阈值 6 逻辑 px 而非 tldraw 8 screen px / zoom） |
+| F20 / F29 / F31 / F32 / F42 / F43 | 路径 B 四类元素可选中性 | `src/app/surfaces.ts` 宿主 `[data-element-id]` + `src/adapter/slidekitAdapter.ts` `ppjsType`/`ppjsData` 写回；`src/app/Inspector.tsx` 扩展字段 | v0.5.5 验证 | `tests/path-b-direct.test.ts`；一次性留证 `controlCount=9`、`tableCellEditable=24`、`columnResizeHandles=4`、`扩展元素（table）` |
+| F63 / F64 | 四表面同源 / settled frame 延伸到编辑态 | `src/export/staticSlide.ts` + `src/app/surfaces.ts` + `src/app/presentController.ts`；编辑选中仅改 Moveable 层 | v0.5.5 验证 | `WYSIWYG_EVIDENCE_OK.sameSource`、`bench.mjs` 四项、`anim-evidence.ts` |
+
+> 参考线 / 标尺 / 选择窗格独立面板、网格线、均匀分布增强仍按区 1 挂在 v0.7.0 / v0.8.0，本轮仅沿用 SlideKit 既有吸附与对齐能力，不虚构新入口。
+
 ## 区 4 · 特色功能区（通俗版六场景 · 验收条目）
 
 **版本主线**：A 对应 **v0.1.0 底座 → v0.3.0 字段级 diff → v0.4.0 参数化 → v0.9.0 Skill 合流 → v1.0.0 关账**；B 对应 **v0.2.0 settled frame 纪律 → v0.3.0 引擎 → v1.0.0 关账**；**桌面壳更新入口**对应 **v0.5.0 桌面通道 → v0.6.0 `.ppjs.html` 签名自更新 → v1.0.0 四类拒收关账**。
