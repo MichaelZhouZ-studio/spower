@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+基本功能冲刺 100%：**首次重算覆盖率快照，基本 41/41 = 100%**（高级 3/19 留 F39/F40/F41，其余 16 项留 v0.8.0；不做 6 不进分母；有效分母 60 达标 44 = 73.3%）。`.ppjs` `version: 1` 与 7 条格式不变量不变、全部能力附加式扩展；主题偏好仍只存 `localStorage`、绝不进 `.ppjs`；**无新增 npm 依赖、无 AGPL/专有 PPTX 解析包**；**Skill 文档包仍压到 v0.9.0、高级项冲刺留 v0.8.0、四类拒收关账留 v1.0.0**。本轮不启动 release、不推远端 tag、不触发 CI。
+
+### Added / Changed
+
+- **Step 1 差距表**：`docs/reports/v0.7.0-step1.md` 按磁盘真实代码重判 v0.6.0 基本 41 项（达标 14 / 部分 17 / 未实现 10），产出基本 41 项逐一状态表、G1–G8 实现路径对照表与许可证核对表；只出表不动功能代码。
+- **纯数据附加式功能内核**：`src/features.ts` + `src/validateFeatures.ts` + `src/model.ts` + `src/validate.ts`，覆盖母版/版式/占位符、背景图与渐变、隐藏页、页码/日期/页脚、定时换页与循环、段落缩进段距/列表/自动适应、图片裁剪、形状渐变/虚线/箭头、连接线与组合、表格行列与合并/逐格边框底纹、图表数据编辑、格式刷、查找替换、本地拼写检查（OSA Damerau-Levenshtein）与超链接；`canon` 幂等与单处 diff 不回退。
+- **四表面同源渲染与导出**：`src/app/surfaces.ts`、`src/export/staticSlide.ts`、`scripts/export.ts` 支持母版/版式继承、页脚、裁剪、渐变虚线箭头、连接线、组合、合并表格与文本增强；新增 JPEG 格式、`--handout 2|4|6|9` 讲义与 `--notes-pages` 备注页；浏览器侧 `src/app/exportBrowser.ts` 复用同一 settled-frame 渲染器提供讲义/备注页打印与当前页 JPEG 下载。
+- **PPTX 原生映射与编辑器内互转**：`src/pptx/ooxml.ts` / `convert.ts` 将段落 extras、列表、autofit、链接、渐变、虚线、箭头、`<a:srcRect>`、合并表格与逐格边框、`<p:cxnSp>` / `<p:grpSp>`、背景渐变/图片、`<p:transition advTm>`、`<p:showPr loop>`、`<p:hf>`、`slideMaster1.xml` / `slideLayoutN.xml` 与 `ppt/notesSlides/notesSlideN.xml` 升为原生 OOXML，叠加 `PPTX_RAW` 零静默丢（含 solid 背景被渐变/图片覆盖时的原样保留）；`src/app/pptxBrowser.ts` + `Backstage.tsx` 通过 Web Streams + stored ZIP + 最小 Buffer 兼容层把同一 OOXML 核心接入浏览器，实现编辑器内一键导入/导出 PPTX（零新增依赖）。
+- **编辑器命令桥与基本功能任务面板**：`src/app/basicCommands.ts`、`BasicFeaturesPanel.tsx`、`Ribbon.tsx`、`App.tsx`、`presentController.ts`，13 个基本功能分组全走现有 `DeckApi` 与同一 undo 栈；放映跳过隐藏页、版式元素可见、定时换页与循环；`html[data-sp-*]` 参考线/标尺/网格线仅存视图不进 `.ppjs`。
+- **Step 3 双列验收与 C1 无损化**：`scripts/v070-dual-check.ts` 27/27 编辑器入口 + PPTX 往返 `diffPaths=0` / `nativeCarried=33` / `nativeMissing=[]` / `droppedWithoutPreservation=[]`；`src/adapter/slidekitAdapter.ts` 增加 `ppjsNativeDefaults` / `ppjsLinkSegments` / `ppjsSrc` sidecar，修复内联 `<a>` 链接、`data:` 图片与 SlideKit 默认字段规范化差异，`B1_adapterDiff=0`、`C1_saveReopenEqual=true`。
+
+### Invariants
+
+- `docs/COVERAGE.md` 区 1 增加显式「状态」列并首次重算；区 2 99 条探针同口径重算为 carried 60 / approximated 9 / dropped 30（v0.3.5 基线 36 / 9 / 54 保留作历史快照）。
+- `npm test 199/199`（172 基线 + 27 本轮新增）、`npx tsc --noEmit`、`npm run build`、`cargo test 4/4`、`node scripts/bench.mjs` 四项（`pixelCompared=true`）、`theme-contrast failures:0`、`PPTX_VERIFY_OK`、`TIMING_LEDGER_OK`（10 行，carried 29 / approximated 11 / dropped 42）、`REHEARSAL_OK` 10/10、`DIST_EVIDENCE_OK`、`V070_DUAL_OK`、`V070_EVIDENCE_OK` 与 `WYSIWYG/LAYOUT/SHELL/UPDATE/UPDATE_REJECT/ANIM/THEME` 留证全绿；`spctl validate minimal` = `OK, 0 problems`、canon 幂等、`spctl diff v1 v2` 仅一处。
+- 两个 release 阻塞未清：远端默认分支仍指 `refs/heads/v0.2.0`、`TAURI_SIGNING_PRIVATE_KEY` Secret 未确认；桌面 release 链路维持 unsupported。tag `v0.7.0` 仅本地、未推远端、CI 未触发、release 未启动。
+
 ## [0.6.0] - 2027-01-01
 
 交付双出口：`.ppjs.html` 自包含打包 + `.pptx` 静态几何/元素级双向互转 + `<p:timing>` 动画注入 + `.ppjs.html` 分发态签名自更新。**无 `.ppjs` schema 变更（`version: 1` 不变，未知字段保留）、主题偏好不进 `.ppjs`、Skill 文档包仍压到 v0.9.0、桌面 Tauri updater 通道与 CI 配置未改。** 本轮不启动 release、不推远端 tag、不触发 CI。
