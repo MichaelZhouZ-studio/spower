@@ -1,0 +1,82 @@
+name: release (Tauri 2 signed updater)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+          cache: npm
+
+      - name: Setup Rust stable (>=1.94 required by tauri-plugin-updater)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build signed NSIS + MSI bundles
+        id: build
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "spower ${{ github.ref_name }}"
+          releaseBody: "Signed Windows NSIS setup.exe / MSI + .sig + latest.json. Updater endpoint: releases/latest/download/latest.json"
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: false
+
+      - name: Normalize artifact names and generate latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          NSIS_DIR="src-tauri/target/release/bundle/nsis"
+          MSI_DIR="src-tauri/target/release/bundle/msi"
+          mkdir -p release-assets
+          cp "$NSIS_DIR"/*-setup.exe release-assets/spower-setup.exe
+          cp "$NSIS_DIR"/*-setup.exe.sig release-assets/spower-setup.exe.sig
+          cp "$MSI_DIR"/*.msi release-assets/spower.msi
+          cp "$MSI_DIR"/*.msi.sig release-assets/spower.msi.sig
+          SIG="$(cat release-assets/spower-setup.exe.sig)"
+          PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "spower $TAG release" \
+            --arg pub_date "$PUB_DATE" \
+            --arg signature "$SIG" \
+            --arg url "https://github.com/MichaelZhouZ-studio/spower/releases/download/$TAG/spower-setup.exe" \
+            '{version: $version, notes: $notes, pub_date: $pub_date,
+              platforms: {"windows-x86_64": {signature: $signature, url: $url}}}' \
+            > release-assets/latest.json
+          gh release upload "$TAG" release-assets/* --clobber
+
+      - name: Verify artifact naming against updater endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f release-assets/spower-setup.exe
+          test -f release-assets/spower-setup.exe.sig
+          test -f release-assets/spower.msi
+          test -f release-assets/spower.msi.sig
+          test -f release-assets/latest.json
+          jq -e '.platforms["windows-x86_64"].url | endswith("/spower-setup.exe")' release-assets/latest.json
+          echo "ARTIFACT_NAMES_MATCH_ENDPOINT_OK"
