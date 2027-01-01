@@ -70,7 +70,7 @@
 
 ## 已知 warning
 
-- **远端默认分支仍指向 `refs/heads/v0.2.0`（v0.3.5 复核：本环境仍无法修改）**：`api.github.com` SSL 直连失败、无 `gh` CLI，需在 GitHub Web 设置中切换默认分支后删除；所有 push 一律用显式 ref 消歧（`refs/heads/master` / `refs/tags/…`）。
+- **远端默认分支仍指向 `refs/heads/v0.2.0`（v0.3.6 复核：`git ls-remote --heads origin` 仍见 `refs/heads/v0.2.0` = 3dccb54，本环境仍无法修改）**：`api.github.com` SSL 直连失败、无 `gh` CLI，需在 GitHub Web 设置中切换默认分支后删除；所有 push 一律用显式 ref 消歧（`refs/heads/master` / `refs/tags/…`）。
 - **tag/分支同名（v0.1.0 / v0.2.0）**：本地同名分支已删除，tag 保留（指向同一 commit，无历史丢失）。远端 `refs/heads/v0.2.0` 因是 GitHub 仓库默认分支暂无法删除（本环境 api.github.com SSL 直连失败，无 gh CLI），需在 GitHub Web 设置中把默认分支切到 master 后删除，或保留登记为 warning。
 - **radius 已知近似**：SlideKit shape 无原生圆角，`shape.radius` 渲染为 roundRect 近似（详见 docs/format.md）。
 
