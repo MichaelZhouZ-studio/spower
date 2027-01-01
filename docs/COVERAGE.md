@@ -69,9 +69,9 @@
 | F36 | 超链接与交互跳转 | 文本或图形超链接 | 基本 | `ElementBase.link`（{slideId}，格式不变量 4 `link` 指向 slide id）；文本 html 白名单无 `<a>`，无编辑 UI | `spctl validate` link 校验 | 未开始（v0.6.0） | v0.7.0 | 部分：仅元素级 link 字段 |
 | F37 | 超链接与交互跳转 | 动作按钮、悬停动作与自定义跳转 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
 | F38 | 对象动画与页面转场 | 幻灯片切换 | 基本 | `Slide.transition`（fade）+ AnimationPane 页转场编辑 + presentController `applyTransition` | 编辑器动画页签改转场时长/开关 | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；仅 fade |
-| F39 | 对象动画与页面转场 | 对象进入、强调与退出动画 | 高级 | src/anim/effects.ts（12 个 PPTX-safe 效果）+ engine.ts + AnimationPane + animStore | 编辑器动画窗格添加/计时/预览；`tests/anim.test.ts` | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；**按 Univer 口径属高级项，我们提前啃了高级项里最难的块** |
-| F40 | 对象动画与页面转场 | Morph 切换 | 高级 | 待实现（`morphId` 字段保留） | — | 未开始（v0.6.0） | v0.8.0 | 跨页 morph 落 v0.4.0+ |
-| F41 | 对象动画与页面转场 | 自定义运动路径与动画触发器 | 高级 | `motionPath`（path 点列）+ 三触发（onClick / withPrevious / afterPrevious）+ delayMs | 编辑器添加 motionPath / 改触发；`tests/anim.test.ts` | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；**按 Univer 口径属高级项** |
+| F39 | 对象动画与页面转场 | 对象进入、强调与退出动画 | 高级 | src/anim/effects.ts（12 个 PPTX-safe 效果）+ engine.ts + AnimationPane + animStore；v0.4.0 增嵌套 parallel/sequence 组（稳定 id / 组级 trigger / 组级时长条）、motionTokens（一处改全 deck）、when 条件分支（纯数据 + seed 可复现）、配方库 src/anim/recipes/、任意 seek(t) | 编辑器动画窗格组合/解组/配方/tokens 面板；`tests/anim.test.ts` `tests/conditions.test.ts` `tests/seek.test.ts` `tests/group.test.ts` | 未开始（v0.6.0） | v0.3.0 / **v0.4.0** | 达标（编辑器侧）；**按 Univer 口径属高级项，我们提前啃了高级项里最难的块** |
+| F40 | 对象动画与页面转场 | Morph 切换 | 高级 | `slide.transition = "morph"`：kernel 由稳定元素 id 自动推导配对（src/anim/engine.ts applyMorphEntry，Bento morphKey 思路，零手填 id） | 编辑器页转场选「平滑（morph）」；`tests/seek.test.ts` morph 配对 | 未开始（v0.6.0） | **v0.4.0** | 达标（编辑器侧）；PPTX 往返 v0.6.0 可映射 `<p14:morph option="byObject">` |
+| F41 | 对象动画与页面转场 | 自定义运动路径与动画触发器 | 高级 | `motionPath`（path 点列）+ 三触发（onClick / withPrevious / afterPrevious）+ delayMs；v0.4.0 增组级触发（json-only）与显式组触发链（withPrevious 同起 / afterPrevious 接续） | 编辑器改触发；`tests/anim.test.ts` + `tests/seek.test.ts` 组触发链 | 未开始（v0.6.0） | v0.3.0 / **v0.4.0** | 达标（编辑器侧）；**按 Univer 口径属高级项** |
 | F42 | 音频、视频与录制 | 插入并播放音频 | 基本 | `MediaElement`（kind:audio）+ surfaces.ts `<audio>` 注入 + controls/loop/muted | 编辑器选中媒体元素控制条播放 | 未开始（v0.6.0） | v0.2.0 | 部分：无插入 UI（手写元素/示例） |
 | F43 | 音频、视频与录制 | 插入并播放视频 | 基本 | `MediaElement`（kind:video）+ surfaces.ts `<video>` 注入 + poster/fit/autoplay 等 | 编辑器选中媒体元素控制条播放 | 未开始（v0.6.0） | v0.2.0 | 部分：无插入 UI |
 | F44 | 音频、视频与录制 | 媒体裁剪、淡入淡出与书签 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
@@ -258,6 +258,18 @@
 | K6 | Audio / video | 音视频 | `MediaElement`（audio/video） | validate；surfaces 渲染 | carried | v0.2.0 |
 | K7 | SmartArt (`<a:graphicData>` diagram) | SmartArt | 无 | — | dropped | v0.6.0 评估 |
 | K8 | Ink | 墨迹 | 无 | — | dropped | v0.6.0 评估 |
+
+### 2.1 v0.4.0 json-only 字段 → 探针口径预登记（不许静默丢）
+
+| 字段 | 说明 | PPTX 表达力 | exportBehavior | 对应探针口径 |
+|---|---|---|---|---|
+| 组节点 `parallel/sequence` 嵌套结构 | 任意层嵌套、稳定 id | 扁平两层可近似（与上一动画同时 + 延迟）；**组结构本身**表达不了 | json-only（结构）/ approximated（扁平化语义） | 无对应探针（超出 OOXML `<p:timing>` 扁平序列）；若未来导出，按扁平化 baked 序列 = approximated，不虚报 native |
+| 组级 `trigger`（组带触发） | 组作为调度单元的触发 | PowerPoint 无组级触发 | json-only | 无对应探针 → dropped 口径（导出时按节点级 withPrevious/afterPrevious 展开） |
+| `when` 条件分支 | 纯数据表达式 + motionFacts + motionSeed | 无对应概念 | json-only | 无对应探针 → dropped 口径（导出 = 条件在导出时刻求值后烘焙） |
+| `motionTokens` + `motion.*` 引用 | 参数化时长/延迟绑定 | 无对应概念（导出时解析为具体 ms） | json-only | 无对应探针 → dropped 口径（解析后语义 = approximated） |
+| 配方（recipes） | kernel 展开为具体序列，**不进 .ppjs** | 展开结果本身是 PPTX-safe 效果 | n/a（编辑器内核资产，无 doc 字段） | 展开结果按各自效果口径（carried/approximated） |
+| 任意 `seek(t)` | 引擎公共 API，纯函数求帧 | PowerPoint 无对应（运行时能力） | n/a（引擎能力） | 支撑 B2 场景（bench4 pixelCompared: true） |
+| transition `morph` | 稳定 id 自动配对 | PowerPoint 原生有 morph 转场 | approximated（本轮无导出器；v0.6.0 可映射 `<p14:morph option="byObject">` → native） | 无对应探针行（K 组外）；随 F40 走 |
 
 ## 区 3 · 已知偏差与口径（含 v0.3.0 六条偏差归档）
 
