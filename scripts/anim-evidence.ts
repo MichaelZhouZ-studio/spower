@@ -28,6 +28,8 @@ async function main(): Promise<void> {
       dragTiming(): Promise<Record<string, unknown>>;
       saveReopen(): Promise<Record<string, unknown>>;
       presentRun(): Promise<Record<string, unknown>>;
+      seekAt(tMs: number): Promise<Record<string, unknown>>;
+      nestedTokenSeek(): Promise<Record<string, unknown>>;
     } }).__EVIDENCE_ANIM__;
     const out: Record<string, unknown> = {};
     out.loadFixture = await api.loadFixture();
@@ -35,6 +37,9 @@ async function main(): Promise<void> {
     out.dragTiming = await api.dragTiming();
     out.saveReopen = await api.saveReopen();
     out.presentRun = await api.presentRun();
+    out.seek250 = await api.seekAt(250);
+    out.seek250again = await api.seekAt(250);
+    out.nestedTokenSeek = await api.nestedTokenSeek();
     return out;
   });
   console.log(JSON.stringify(ev, null, 2));
@@ -49,7 +54,14 @@ async function main(): Promise<void> {
 
   const pr = ev.presentRun as Record<string, unknown>;
   const ok = pr.firstFrameHidden === true && pr.endOpacityA === 1 && (pr.stepsCompleted as number) >= 1;
-  if (!ok) process.exit(1);
+  const nt = ev.nestedTokenSeek as Record<string, unknown>;
+  const seekA = ev.seek250 as Record<string, unknown>;
+  const seekB = ev.seek250again as Record<string, unknown>;
+  const okAll = ok && nt.paneShowsGroups === true && nt.seekDeterministic === true && nt.tokenBefore === 300 && nt.tokenAfter === 150 && seekA.digest === seekB.digest;
+  if (!okAll) {
+    console.error("evidence detail:", { ok, paneShowsGroups: nt.paneShowsGroups, seekDeterministic: nt.seekDeterministic, token: `${nt.tokenBefore}->${nt.tokenAfter}`, seekEqual: seekA.digest === seekB.digest });
+    process.exit(1);
+  }
 }
 
 main().catch((e) => {

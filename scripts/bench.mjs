@@ -444,23 +444,103 @@ async function bench4Seek() {
     const pathIndependent = a.json === c.json;
     const digest = createHash("sha256").update(a.json).digest("hex");
     const title = a.painted["title"];
+
+    // v0.4.0: real seek(t) exists — compare seek frames with playback frames
+    // at the same t, then pixel-compare in the browser.
+    const seekA = seekAt(slideData, tMs);
+    const seekB = seekAt(slideData, tMs);
+    const seekMatchesPlayback = seekA.json === a.json;
+    const seekDeterministic = seekA.json === seekB.json;
+    const pixels = await bench4SeekPixels(tMs).catch((e) => ({
+      status: "unsupported",
+      reason: String(e && e.message ? e.message : e).slice(0, 400),
+    }));
     return {
       status: "ok",
-      metric: "frame-values (engine + MemoryPort + ManualDriver deterministic clock)",
+      metric: "frame-values (engine + MemoryPort + ManualDriver deterministic clock)" + (pixels.pixelCompared ? " + browser pixels" : ""),
       scenario: "B2",
       fixture: "tests/fixtures/anim-basic.ppjs",
       slideIndex: 0,
       atMs: tMs,
       deterministic,
       pathIndependent,
-      pixelCompared: false,
-      pixelNote:
-        "引擎当前（v0.3.0）没有任意 seek(t) 公共 API（v0.4.0 计划），像素级比对未做；帧 -> inline style 是确定性纯函数，帧值逐字节一致即同一视觉状态。",
+      seekDeterministic,
+      seekMatchesPlayback,
+      ...pixels,
       frameDigestSha256: digest,
       titleFrame: title,
     };
   } catch (e) {
     return { status: "unsupported", reason: String(e && e.message ? e.message : e).slice(0, 400) };
+  }
+}
+
+/** seek(t) frame-values via the engine's public seek API (v0.4.0). */
+function seekAt(slideData, tMs) {
+  const port = new MemoryPort();
+  for (const [id, st] of slideData.elements) port.elements.set(id, st);
+  const engine = new PresentationEngine(port, new Animator(), {});
+  engine.loadDeck([slideData]);
+  engine.seek(0, tMs);
+  const entries = [...port.painted.entries()].sort((x, y) => x[0].localeCompare(y[0]));
+  const json = JSON.stringify(entries);
+  return { json, painted: Object.fromEntries(entries) };
+}
+
+/**
+ * Pixel comparison (v0.4.0): drive evidence-anim.html in real Edge, call
+ * engine.seek(0, t) twice through __EVIDENCE_ANIM__.seekAt, screenshot the
+ * slide surface after each seek, and compare the PNG bytes. A third seek at
+ * a DIFFERENT t must differ (sanity: screenshots capture real state).
+ */
+async function bench4SeekPixels(tMs) {
+  const port = 5201;
+  const viteBin = resolve(ROOT, "node_modules/vite/bin/vite.js");
+  const server = spawn(process.execPath, [viteBin, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+    cwd: ROOT,
+    stdio: "ignore",
+  });
+  let browser;
+  try {
+    let ready = false;
+    for (let i = 0; i < 150; i++) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/evidence-anim.html`);
+        if (r.ok) { ready = true; break; }
+      } catch { /* not up yet */ }
+      await sleep(200);
+    }
+    if (!ready) throw new Error("vite dev server did not become ready on 127.0.0.1:5201");
+
+    const { chromium } = await import("playwright-core");
+    browser = await chromium.launch({ channel: "msedge" });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.on("console", (msg) => { if (msg.type() === "error") console.log("[bench4 console]", msg.text().slice(0, 160)); });
+    await page.goto(`http://127.0.0.1:${port}/evidence-anim.html`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.__EVIDENCE_ANIM__ !== undefined, null, { timeout: 30000 });
+    await page.evaluate(async () => { await window.__EVIDENCE_ANIM__.loadFixture(); });
+
+    const surface = page.locator(".sk-world").first();
+    await page.evaluate(async (t) => { await window.__EVIDENCE_ANIM__.seekAt(t); }, tMs);
+    const shotA = await surface.screenshot({ path: resolve(ROOT, "tests/out/bench/seek-a.png") });
+    await page.evaluate(async (t) => { await window.__EVIDENCE_ANIM__.seekAt(t); }, tMs);
+    const shotB = await surface.screenshot({ path: resolve(ROOT, "tests/out/bench/seek-b.png") });
+    await page.evaluate(async (t) => { await window.__EVIDENCE_ANIM__.seekAt(t); }, tMs + 200);
+    const shotC = await surface.screenshot({ path: resolve(ROOT, "tests/out/bench/seek-c.png") });
+
+    const pixelIdentical = Buffer.compare(shotA, shotB) === 0;
+    const differentTDiffers = Buffer.compare(shotA, shotC) !== 0;
+    return {
+      pixelCompared: true,
+      pixelIdentical,
+      differentTDiffers,
+      pixelMethod: `engine.seek(0, ${tMs}) twice in real Edge (evidence-anim page) -> .sk-world screenshot PNG byte-compare; t+200 sanity`,
+      samplePoints: `full .sk-world surface (whole slide), t = ${tMs}ms and ${tMs + 200}ms`,
+      screenshots: ["tests/out/bench/seek-a.png", "tests/out/bench/seek-b.png", "tests/out/bench/seek-c.png"],
+    };
+  } finally {
+    if (browser) await browser.close();
+    server.kill();
   }
 }
 

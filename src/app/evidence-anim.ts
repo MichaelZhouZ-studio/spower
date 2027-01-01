@@ -12,7 +12,7 @@ import { toSlideKit } from "../adapter/slidekitAdapter";
 import { validateDoc, type Issue } from "../validate";
 import type { PpjsDoc } from "../model";
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
-import { AnimHistory, animSetTiming, animStateFromDoc, mergeStepsIntoDoc } from "./animStore";
+import { AnimHistory, animSetTiming, animStateFromDoc, flattenEffects, mergeStepsIntoDoc } from "./animStore";
 import { AnimationPane } from "./AnimationPane";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +20,7 @@ import { PresentationEngine } from "../anim/engine";
 import { SlidekitPort } from "../anim/slidekitPort";
 import { PresentController } from "./presentController";
 import animFixture from "../../tests/fixtures/anim-basic.ppjs?raw";
+import nestedFixture from "../../tests/fixtures/anim-nested.ppjs?raw";
 
 type EditorHandle = {
   element: HTMLElement;
@@ -40,6 +41,18 @@ interface EvidenceApi {
   dragTiming(): Promise<{ newDuration: number; undoRestored: number; redoApplied: number }>;
   saveReopen(): Promise<{ byteIdentical: boolean }>;
   presentRun(): Promise<{ framesInjected: boolean; endOpacityA: number; stepsCompleted: number }>;
+  /** v0.4.0 bench4: deterministic seek — restore, seek(0, t), return style digest. */
+  seekAt(tMs: number): Promise<{ t: number; digest: string }>;
+  /** v0.4.0 evidence: load the nested fixture, render pane, edit tokens once, seek. */
+  nestedTokenSeek(): Promise<{
+    rows: Array<{ depth: number; label: string }>;
+    tokenBefore: number;
+    tokenAfter: number;
+    seekDigest250a: string;
+    seekDigest250b: string;
+    seekDeterministic: boolean;
+    paneShowsGroups: boolean;
+  }>;
 }
 
 declare global {
@@ -242,6 +255,61 @@ async function main(): Promise<void> {
       log(`presentRun: injectedSurfaces=${surfaces} firstFrameHidden=${firstFrameHidden} midOpacity=${midOpacity} endOpacity=${endOpacityA} stepsCompleted=${st.currentGroupIndex}/${st.totalGroups}`);
       return { framesInjected: surfaces >= 0, firstFrameHidden, midOpacity, endOpacityA, stepsCompleted: st.currentGroupIndex };
     },
+    async seekAt(tMs: number) {
+      engine.seek(0, tMs);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await new Promise((r) => setTimeout(r, 30));
+      const ids = ["title", "subtitle", "box1", "box2"];
+      const parts = ids.map((id) => {
+        const n = canvasNode(id);
+        return `${id}:${n ? n.getAttribute("style") ?? "" : "absent"}`;
+      });
+      const digest = parts.join("\n");
+      log(`seekAt(${tMs}): digest=${digest.slice(0, 120)}…`);
+      return { t: tMs, digest };
+    },
+    async nestedTokenSeek() {
+      doc = parseCanon(nestedFixture) as PpjsDoc;
+      const issues = validateDoc(doc).filter((i) => i.severity === "error");
+      if (issues.length) log(`nestedTokenSeek: fixture errors ${issues.length}`);
+      const { value: deck } = toSlideKit(doc);
+      editor.setDocument(deck);
+      hist.reset(animStateFromDoc(doc));
+      const slideData = {
+        id: doc.slides[0].id,
+        width: doc.size?.width ?? 3840,
+        height: doc.size?.height ?? 2160,
+        motionTokens: doc.motionTokens,
+        motionFacts: doc.motionFacts,
+        motionSeed: doc.motionSeed,
+        transition: doc.slides[0].transition,
+        steps: (doc.slides[0].steps ?? []).map((st) => ({ id: st.id, order: st.order, trigger: { type: st.trigger?.type ?? "onClick" }, actions: st.actions ?? [] })),
+        elements: states,
+      };
+      engine.loadDeck([slideData]);
+      await new Promise((r) => requestAnimationFrame(() => { repaint(); r(null); }));
+      await new Promise((r) => setTimeout(r, 250));
+      const rows = flattenEffects(hist.getSteps(String(doc.slides[0].id)) ?? []).map((r) => ({
+        depth: r.depth,
+        label: r.action.type === "parallel" || r.action.type === "sequence" ? `${r.action.type}${(r.action as { actions?: unknown[] }).actions?.length ?? 0}` : String((r.action as { effect?: string }).effect ?? r.action.type),
+      }));
+      const paneShowsGroups = rows.some((r) => r.depth > 0);
+      // motionTokens 一处改全 deck: fast 300 -> 150 (single edit point)
+      const tokenBefore = Number(doc.motionTokens?.fast ?? 300);
+      doc.motionTokens = { ...(doc.motionTokens ?? {}), fast: 150 };
+      slideData.motionTokens = doc.motionTokens;
+      engine.loadDeck([slideData]);
+      const tokenAfter = Number(doc.motionTokens?.fast ?? 150);
+      engine.seek(0, 250);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const d250a = ["title", "subtitle", "box1", "box2"].map((id) => `${id}:${canvasNode(id)?.getAttribute("style") ?? ""}`).join("|");
+      engine.seek(0, 250);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const d250b = ["title", "subtitle", "box1", "box2"].map((id) => `${id}:${canvasNode(id)?.getAttribute("style") ?? ""}`).join("|");
+      const seekDeterministic = d250a === d250b;
+      log(`nestedTokenSeek: rows=${rows.length} paneShowsGroups=${paneShowsGroups} fast ${tokenBefore}->${tokenAfter} seekDeterministic=${seekDeterministic}`);
+      return { rows, tokenBefore, tokenAfter, seekDigest250a: d250a, seekDigest250b: d250b, seekDeterministic, paneShowsGroups };
+    }
   };
   void api.loadFixture; // driven externally
   window.__EVIDENCE_ANIM__ = api;

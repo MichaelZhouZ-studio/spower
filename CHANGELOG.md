@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added（JSON 差异化动画层 · 全部附加式，version 1 不变）
+
+- **嵌套组**：`parallel` / `sequence` 组节点可任意层嵌套（≤8 层），组带稳定节点 id（`grp-N`）、可选组级 `trigger` 与 `delayMs`（组级触发为 json-only——PowerPoint 无组级触发）。调度语义：parallel 组完成时刻 = 子项最大值，sequence 组 = 子项依次接续；显式组触发 `withPrevious` 同前兄弟同起、`afterPrevious` 在前兄弟完成瞬间起。
+- **motionTokens**：deck 级参数绑定（`fast` / `normal` / `slow` / `stagger` + 自定义键），时长/延迟字段可引用 `"motion.fast"`；**展开在 kernel，不复制进每个 action**——一处改全 deck 生效。窗格新增 tokens 编辑区。
+- **条件分支**：纯数据 `when` 条件表达式（eq/ne/gt/gte/lt/lte/exists/random/all/any/not，闭联合取，禁止函数与可执行代码），deck 级 `motionFacts` + `motionSeed`；`random` 分支 mulberry32+FNV 按**节点路径**散列，与求值顺序无关，同 doc 同 seed 必同结果（motionary 纪律）。`when=false` 的 step 在点击分组前整步跳过，不消耗点击。
+- **跨页 morph**：`slide.transition = "morph"`，kernel 由**稳定元素 id** 在上一页与当前页间自动推导配对（Bento morphKey 思路，零手填 id）；新元素淡入、孤立元素淡出。
+- **动画配方**：`src/anim/recipes/` 纯数据配方库（逐条错峰浮入 / 标题先行·内容跟进 / 聚焦脉冲），kernel 按 motionTokens 定价展开为**具体**合法序列（不存引用，C1 双源一致性平凡保持）。
+- **任意 seek(t)**：引擎公共 API（src/anim/schedule.ts 纯调度 + src/anim/frameAt.ts 纯帧求值）——同一 t 两次求帧逐字节一致，t≥组跨度时与 settled frame 完全对齐。
+- 动画窗格：递归行模型（深度缩进、组行聚合时长条）、组合/解组（一个 undo 步）、组时长条按比例缩放子树、配方选择器；lint 扩嵌套组（深度上限 8、组 id 唯一、单元素动画数硬上限 32）。
+
+### Changed
+
+- bench4 升级：真实 `engine.seek(0, 250)` 两次 + 真实 Edge 浏览器像素级比对（`.sk-world` 截图 PNG 字节比对 + t+200 sanity），`pixelCompared: true`。
+- 修复 v0.3.0 潜伏 bug：`AnimHistory.apply` 非手势路径从不写回 live state（手势 begin/commit 路径正常，故此前拖拽测试未暴露）。
+
+### Invariants
+
+- **无新依赖**；主题不进 `.ppjs`；Skill 文档包仍压到 v0.9.0；PPTX-safe 效果词表与 no-downgrade 未被绕过；未知字段 / effect 可选语义双重往返不丢；spctl diff v1 v2 仍只有一处。
+
 ## [0.3.6] - 2027-01-01
 
 UI 主题轮，**无 schema 变更、无新依赖，主题偏好不进 .ppjs**（只存 localStorage `spower.theme.v1`）。

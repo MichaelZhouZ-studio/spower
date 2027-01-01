@@ -2,7 +2,7 @@
 
 **SPower = 一份格式 + 两个一等公民入口（Agent Skill / 人类编辑器）+ 两条交付出口（自包含 HTML / PPTX）。**
 
-`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.3.6：主题与外观（UI 主题轮）**（v0.3.0 动画时间轴已落地）。
+`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.4.0：JSON 差异化动画层**（v0.3.0 动画时间轴、v0.3.6 主题外观已落地）。
 
 ## 格式一句话
 
@@ -52,12 +52,13 @@
 - 官方模型通道
 - ZIP 容器（`.ppjs` 保持明文单文件 JSON，资源以 `data:` URI 内嵌进 `assets`）
 
-## 当前边界（v0.3.6）
+## 当前边界（v0.4.0）
 
 - 主题与外观（v0.3.6）：两皮肤 × 四模式——皮肤 `PowerPoint 橙`（官方 Office accent2 #ED7D31，默认）/ `液态玻璃`（材质叠加）；模式 `浅色` / `深色` / `跟随系统` / `跟随时间`（默认 20:00–07:00 深色，含跨午夜分支）共 8 组合，设置即保存即生效，偏好只存 `localStorage`（`spower.theme.v1`），**绝不写进 `.ppjs`**。
 - 玻璃材质只用于工具栏 / 属性面板 / 弹窗与菜单 / Toast，**主编辑画布保持实色**；`prefers-reduced-transparency`、`forced-colors`、低配/省电（`hardwareConcurrency ≤ 2` / `deviceMemory ≤ 2` / 电池 ≤20% 且未充电）与「实色面板」开关一律回退同色调实色；最多两层玻璃；不动画 blur 半径。
 - 首帧不闪：`index.html` `<head>` 内联 ES5 脚本先算 `data-sp-*` 属性（纯属性计算，无监听无请求），无存储记录时按浅色。
-- 已落地：table/chart/media/svg 四类扩展元素（路径 B 占位注入）、属性面板、缩略图同源渲染、撤销重做、PDF / 逐页 PNG / 长图导出、**动画时间轴**——PPTX-safe 效果词表（12 个）、三种触发（单击时 / 与上一动画同时 / 上一动画之后）、动画窗格（增删重排 / 计时 / 拖拽时间条 / 单步预览 / 逐页显式开关 / 语义预设）、独立撤销栈、页级 transition（none/fade）。
+- 已落地：table/chart/media/svg 四类扩展元素（路径 B 占位注入）、属性面板、缩略图同源渲染、撤销重做、PDF / 逐页 PNG / 长图导出、**动画时间轴**——PPTX-safe 效果词表（12 个）、三种触发、动画窗格（增删重排 / 计时 / 拖拽时间条 / 单步预览 / 逐页显式开关 / 语义预设）、独立撤销栈、页级 transition（none/fade/morph）。
+- **JSON 差异化动画层（v0.4.0）**：任意层嵌套 parallel/sequence 组（稳定 id + 组级触发，json-only）、motionTokens（一处改全 deck，kernel 展开）、纯数据 when 条件分支（motionFacts + motionSeed，可复现）、跨页 morph（稳定 id 自动配对）、配方库（token 定价展开）、任意 seek(t)（确定性求帧 + 像素级 bench 验证）。
 - 动画播放为**视觉层覆盖**（inline transform/opacity/visibility/clip-path），不写文档数据 → 结构性绕过 undo 历史，导出 / 缩略图 / 打印一律画终态（settled frame 纪律）。
 - charts-lite 只覆盖 bar / line / pie 三类；paragraph 按段落动画只做校验不做 UI；页面停留时长字段不存在，「整页总时长 > 停留」lint 落 v0.4.0；pause 恢复为快进语义（逐帧续播落 v0.4.0）。
 - 不实现：PPTX 互转、`.ppjs.html` 打包、Tauri 壳、Skill 文档包、`window.spower.loadDoc`、协作、JSON 差异化动画层（嵌套组 / motionTokens 参数化 / 条件分支 / 配方库）、跨页 morph tween。
