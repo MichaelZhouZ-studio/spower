@@ -24,6 +24,7 @@ import { hasSkLabel, hasSkMenu, clickSkLabel, clickSkMenu, readSkZoom, setSkZoom
 import { fingerprintDeck, makeCompoundTx, runCompoundUndo, runCompoundRedo,
   type CompoundTx } from "./undoGroup";
 import { isEmbeddedHtmlMode, readEmbeddedDoc, saveEmbeddedHtml } from "./embeddedDoc";
+import { DistUpdatePanel } from "./DistUpdatePanel";
 import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
   type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
@@ -1102,6 +1103,7 @@ export function App() {
           onSaveAs={onSaveAs}
           onOpenRecent={(p) => void openPath(p)}
           onCopy={onCopy}
+          distributionUpdate={isEmbeddedHtmlMode() ? <DistUpdatePanel /> : undefined}
         />
       )}
       {helpOpen && (

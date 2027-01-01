@@ -32,8 +32,8 @@
 | 项目 / 仓库 | `spower` |
 | 主格式扩展名 | `.ppjs` |
 | `format` 标识 | `spower/slides` |
-| 自包含分发 | `.ppjs.html`（本轮不实现） |
-| 交付出口 | `.pptx`（本轮不实现） |
+| 自包含分发 | `.ppjs.html`（单文件自包含 HTML，内含明文 `#spower-doc` JSON 数据块） |
+| 交付出口 | `.pptx`（静态几何/元素级双向互转 + `<p:timing>` 动画注入） |
 | 校验 CLI | `spctl`（`validate` / `diff` / `canon`） |
 | SlideKit 适配 | `@local/slidekit` 0.2.0，MIT，tarball 再分发于 `third_party/`（不在 npm registry） |
 | Skill 目录 / 触发词 | `spower-slides`（v0.7.0） |
@@ -85,6 +85,14 @@
 - **签名密钥分工**：公钥写在 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`；私钥只作为 GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`（可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）供 CI 使用，**永不进仓库**。本机可用 `npx tauri signer generate -- -w ~/.tauri/spower.key` 生成并自行保管；**密钥丢失会孤儿化整个更新通道**——已安装用户无法再收到签名更新，只能手动重装新版本。
 - **发布链路前提**：远端默认分支需切到 `master`；push tag `v*` 触发 `.github/workflows/release.yml`，云端产出 `spower-setup.exe` / `.exe.sig`、`spower.msi` / `.msi.sig` 与 `latest.json`；本机不强行发布 Release。
 - **字体法律与体积**：默认只用系统真实安装字体 + 回退链；「内嵌字体」是用户显式动作，选中 .ttf/.otf 后以 data URI 写入 `.ppjs` 的 `assets`，请确保拥有该字体的分发授权，并注意文件体积增长。
+
+## 单文件分发态 `.ppjs.html` 与签名自更新（v0.6.0）
+
+- `.ppjs.html` 是**自包含单文件 HTML**，零安装、零登录、零网络即可打开查看 / 编辑 / 演示；扩展名与 PowerPoint 系列无关联，Office 不会抢文件关联；内容仍是**明文 JSON**，位于唯一的 `<script id="spower-doc" type="application/json">` 数据块中，所有 `<` 转义为 `\u003c`，因此文档永远不会闭合自己的脚本标签。
+- 保存 / 更新**只替换文档块**，外壳其余字节固定（`data-shell-contract` 记录精确 chrome/tail）；`npx tsx src/ppjshtml/pack.ts pack <doc.ppjs> <out.ppjs.html>` / `unpack` / `verify` 往返后 `.ppjs` 与源 canon 字节一致。主题偏好只存 `localStorage`，绝不写进 `.ppjs`。
+- 分发态更新在「文件 → 关于与更新」中**按需检查**（默认不自动联网，可显式勾选启动时自动检查）：对静态 `manifest.json` 发裸 GET，**不带任何标识符，绝不上传文档内容 / 文件名 / 用户信息**；ECDSA P-256 / SHA-256 验签（公钥内嵌壳内）、`version > APP_VERSION` 防降级重放、下载后 sha256 比对、校验 `#spower-doc` 结构后把当前文档 splice 进新壳**写出一个新文件**，磁盘上的旧文件原样保留作回滚。离线模式硬阻断；版本只升不降，回滚口径为「发更高版本把代码退回去」。更新通道 = 签名代码，同步通道 = 惰性数据，永不混。
+- **密钥分工**：公钥在 `src/ppjshtml/publicKey.ts`，私钥只在本机维护者目录 `~/.spower/release-key.json`（`npx tsx scripts/release-channel.ts keygen` 生成，**永不进仓库 / CI**）；**密钥丢失会孤儿化整个分发态更新通道**，首版仍需手动下载一次。发布者用 `sign --shell ... --version ... --url ... --out <dir>` 生成签名 manifest；`rehearse` 用一次性密钥排练五类拒收。
+- **边界**：导入 PPTX 仅支持部分 Office 对象，不支持或简化项通过三级台账（carried / approximated / dropped）与 `PPTX_RAW` 原样保留块可见地登记，不静默吞、不把「只显终态」包装成双向达标；脚本级五类拒收已排练，**真实四类拒收关账留在 v1.0.0**。
 
 ## 已知 warning
 

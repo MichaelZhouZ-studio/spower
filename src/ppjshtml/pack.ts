@@ -12,13 +12,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCanon, serializeCanon } from "../canon";
 
-export const DATA_BLOCK_ID = "spower-doc";
-export const OPEN_TAG = '<script id="' + DATA_BLOCK_ID + '" type="application/json">';
-export const CLOSE_TAG = "</" + "script>";
-
-export function escapeDocJson(json: string): string {
-  return json.replace(/</g, "\\u003c");
-}
+export { DATA_BLOCK_ID, OPEN_TAG, CLOSE_TAG, RUNTIME_MARK, escapeDocJson,
+  readEmbeddedJson, readShellContract, extractRuntimeMiddle, serializeDocInto } from "./contract";
+import { OPEN_TAG, CLOSE_TAG, RUNTIME_MARK, readEmbeddedJson, serializeDocInto } from "./contract";
 
 /** Build a fixed, self-contained HTML shell from `dist-single/`. */
 export function buildSingleShell(distDir = "dist-single"): string {
@@ -39,6 +35,7 @@ export function buildSingleShell(distDir = "dist-single"): string {
     (_m, attrs: string) => {
       const m = /\bhref="([^"]+)"/.exec(attrs);
       if (!m) return _m;
+      // replacer function avoids $ expansion in inlined CSS
       const file = join(distDir, m[1].replace(/^\.?\//, ""));
       const css = readFileSync(file, "utf8");
       return `<style>\n${css}\n</style>`;
@@ -51,16 +48,17 @@ export function buildSingleShell(distDir = "dist-single"): string {
   const marker = '<div id="root"></div>';
   const block = `${OPEN_TAG}\n{}\n${CLOSE_TAG}`;
   if (!html.includes(marker)) throw new Error("shell is missing #root mount");
-  html = html.replace(marker, `${block}\n  ${marker}`);
+  html = html.replace(marker, () => `${block}\n  ${marker}`);
   // Capture exact head/tail bytes in an inert <html> attribute so save/update
   // reproduce the pristine shell byte-for-byte without DOM normalization.
   const htmlTag = /<html\b[^>]*>/i.exec(html);
   if (!htmlTag) throw new Error("shell missing <html> tag");
   const afterHtml = htmlTag.index + htmlTag[0].length;
+  const runtime = html.indexOf(RUNTIME_MARK);
   const start = html.indexOf(OPEN_TAG);
   const end = html.indexOf(CLOSE_TAG, start) + CLOSE_TAG.length;
   const contract = {
-    head: html.slice(afterHtml, start),
+    headChrome: html.slice(afterHtml, runtime),
     tail: html.slice(end),
   };
   const encoded = Buffer.from(JSON.stringify(contract), "utf8").toString("base64");
@@ -70,46 +68,6 @@ export function buildSingleShell(distDir = "dist-single"): string {
     throw new Error("shell still references emitted asset files");
   }
   return html;
-}
-
-/** Replace ONLY the data block content of a fixed shell (Bento save.ts discipline). */
-export function serializeDocInto(shellHtml: string, canonicalJson: string): string {
-  const fixedShell = shellHtml.replace(/\r\n/g, "\n");
-  const contract = readShellContract(fixedShell);
-  if (contract) {
-    const body = escapeDocJson(canonicalJson);
-    if (body.includes(CLOSE_TAG)) throw new Error("document escaped incorrectly: script close detected");
-    return contract.head + OPEN_TAG + "\n" + body + "\n" + CLOSE_TAG + contract.tail;
-  }
-  const body = escapeDocJson(canonicalJson);
-  if (body.includes(CLOSE_TAG)) throw new Error("document escaped incorrectly: script close detected");
-  const start = fixedShell.indexOf(OPEN_TAG);
-  if (start < 0) throw new Error("shell missing #spower-doc block");
-  const contentStart = start + OPEN_TAG.length;
-  const end = fixedShell.indexOf(CLOSE_TAG, contentStart);
-  if (end < 0) throw new Error("shell #spower-doc block is unclosed");
-  return fixedShell.slice(0, contentStart) + "\n" + body + "\n" + fixedShell.slice(end);
-}
-
-/** Read the raw JSON string out of a `.ppjs.html` file. */
-/** Read exact pristine head/tail bytes captured at pack time. */
-export function readShellContract(html: string): { head: string; tail: string; prefix: string } | null {
-  const tag = /<html\b[^>]*>/i.exec(html);
-  if (!tag) return null;
-  const m = /\bdata-shell-contract="([A-Za-z0-9+/=]+)"/.exec(tag[0]);
-  if (!m) return null;
-  const parsed = JSON.parse(Buffer.from(m[1], "base64").toString("utf8")) as { head: string; tail: string };
-  if (typeof parsed.head !== "string" || typeof parsed.tail !== "string") return null;
-  return { head: parsed.head, tail: parsed.tail, prefix: html.slice(0, tag.index) + tag[0] };
-}
-
-export function readEmbeddedJson(html: string): string {
-  const start = html.indexOf(OPEN_TAG);
-  if (start < 0) throw new Error("not a .ppjs.html shell: #spower-doc block missing");
-  const contentStart = start + OPEN_TAG.length;
-  const end = html.indexOf(CLOSE_TAG, contentStart);
-  if (end < 0) throw new Error("#spower-doc block is unclosed");
-  return html.slice(contentStart, end).trim();
 }
 
 /** Pack a canonical `.ppjs` document into a `.ppjs.html` shell. */

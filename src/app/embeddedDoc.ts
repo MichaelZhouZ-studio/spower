@@ -13,23 +13,17 @@
  */
 
 import { parseCanon } from "../canon";
+import { OPEN_TAG, RUNTIME_MARK, readShellContract } from "../ppjshtml/contract";
 import type { PpjsDoc } from "../model";
 
 export const DATA_BLOCK_ID = "spower-doc";
 export const EMBEDDED_SHELL_VERSION = "0.6.0";
 const SCRIPT_CLOSE = "</" + "script>";
-const OPEN_TAG = '<script id="' + DATA_BLOCK_ID + '" type="application/json">';
-
-interface ShellContract {
-  head: string;
-  tail: string;
-  prefix: string;
-}
 
 declare global {
   interface Window {
     __SPOWER_PRISTINE_HTML__?: string;
-    __SPOWER_SHELL_CONTRACT__?: ShellContract;
+    __SPOWER_SHELL_CONTRACT__?: BrowserShellContract;
     __SPOWER_EMBEDDED_HANDLE__?: FileSystemFileHandle;
   }
 }
@@ -42,6 +36,13 @@ export function escapeDocJson(json: string): string {
 /** True when running inside a packed `.ppjs.html` shell. */
 export function isEmbeddedHtmlMode(doc: Document = window.document): boolean {
   return !!doc.getElementById(DATA_BLOCK_ID);
+}
+
+/** Read raw JSON text from the #spower-doc block. */
+export function readEmbeddedJson(doc: Document = window.document): string {
+  const node = doc.getElementById(DATA_BLOCK_ID);
+  if (!node) throw new Error("not a .ppjs.html shell: #spower-doc block missing");
+  return (node.textContent ?? "").trim();
 }
 
 /** Read and validate the embedded document. Returns null for normal Web/Tauri app. */
@@ -58,6 +59,12 @@ export function readEmbeddedDoc(doc: Document = window.document): PpjsDoc | null
 }
 
 /** Snapshot the untouched HTML shell before the app mutates the DOM. */
+interface BrowserShellContract {
+  headChrome: string;
+  tail: string;
+  prefix: string;
+}
+
 export function capturePristine(doc: Document = window.document): string {
   if (!window.__SPOWER_PRISTINE_HTML__) {
     const clone = doc.documentElement.cloneNode(true) as HTMLElement;
@@ -67,20 +74,14 @@ export function capturePristine(doc: Document = window.document): string {
       if (attr.name.startsWith("data-sp-")) clone.removeAttribute(attr.name);
     }
     window.__SPOWER_PRISTINE_HTML__ = "<!doctype html>\n" + clone.outerHTML;
-    const attr = doc.documentElement.getAttribute("data-shell-contract");
-    if (attr) {
-      try {
-        const bytes = Uint8Array.from(atob(attr), (c) => c.charCodeAt(0));
-        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { head: string; tail: string };
-        const tag = /<html\b[^>]*>/i.exec(window.__SPOWER_PRISTINE_HTML__);
-        if (tag) {
-          window.__SPOWER_SHELL_CONTRACT__ = {
-            head: parsed.head,
-            tail: parsed.tail,
-            prefix: window.__SPOWER_PRISTINE_HTML__.slice(0, tag.index + tag[0].length),
-          };
-        }
-      } catch { /* fall back to DOM serialization */ }
+    const contract = readShellContract(window.__SPOWER_PRISTINE_HTML__);
+    const tag = /<html\b[^>]*>/i.exec(window.__SPOWER_PRISTINE_HTML__);
+    if (contract && tag) {
+      window.__SPOWER_SHELL_CONTRACT__ = {
+        headChrome: contract.headChrome,
+        tail: contract.tail,
+        prefix: window.__SPOWER_PRISTINE_HTML__.slice(0, tag.index + tag[0].length),
+      };
     }
   }
   return window.__SPOWER_PRISTINE_HTML__;
@@ -95,7 +96,9 @@ export function serializeDocInto(shellHtml: string, canonicalJson: string): stri
   }
   const contract = window.__SPOWER_SHELL_CONTRACT__;
   if (contract) {
-    return contract.prefix + contract.head + OPEN_TAG + "\n" + body + "\n" + SCRIPT_CLOSE + contract.tail;
+    const runtime = capturePristine();
+    const middle = runtime.slice(runtime.indexOf(RUNTIME_MARK), runtime.indexOf(OPEN_TAG));
+    return contract.prefix + contract.headChrome + middle + OPEN_TAG + "\n" + body + "\n" + SCRIPT_CLOSE + contract.tail;
   }
   const start = fixedShell.indexOf(OPEN_TAG);
   if (start < 0) throw new Error("外壳缺少 #spower-doc 文档块，拒绝写入");

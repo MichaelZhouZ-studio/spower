@@ -12,6 +12,7 @@ export interface BackstageProps {
   recent: RecentEntry[];
   exportCommand: string;
   updateBadge?: ReactNode;
+  distributionUpdate?: ReactNode;
   onClose: () => void;
   onNew: () => void;
   onOpen: () => void;
@@ -35,7 +36,7 @@ const NAV: Array<{ id: Page; label: string }> = [
 ];
 
 export function Backstage({
-  version, capsDesktop, recent, exportCommand, updateBadge,
+  version, capsDesktop, recent, exportCommand, updateBadge, distributionUpdate,
   onClose, onNew, onOpen, onSave, onSaveAs, onOpenRecent, onCopy,
 }: BackstageProps) {
   const [page, setPage] = useState<Page>("home");
@@ -124,6 +125,7 @@ export function Backstage({
             <p><strong>SPower v{version}</strong> · `.ppjs`（Powerful Point + JSON）明文单文件 · MIT</p>
             <p className="sp-muted">当前能力边界：.ppjs 编辑 / 动画时间轴 / 参数化与条件 / 双主题 / 桌面壳与文件关联 / 签名自更新入口。PPTX 双向互转与 .ppjs.html 打包在 v0.6.0。</p>
             {capsDesktop && <div className="sp-about-update">{updateBadge}</div>}
+            {distributionUpdate}
           </div>
         )}
       </section>
