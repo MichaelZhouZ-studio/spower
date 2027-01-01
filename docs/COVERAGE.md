@@ -14,11 +14,180 @@
 
 > 打标规则：**基本** = 日常做一份可交付演示稿必需、PowerPoint 桌面版默认 ribbon 直接可用；**高级** = 需专用引擎/服务/复杂 OOXML/多屏或外设；**不做** = 不进分母（VBA 宏与 ActiveX、AI 生成类、官方模型通道、账号云、手机编辑、CRDT 协作、MP4 录制、模板市场）。状态 = `达标`（编辑器内已验证可用）/`部分`（有实现但有明确缺口）/`未实现`/`不做`。**PPTX 往返状态**一律「未开始（v0.6.0）」——v0.3.5 时点无 PPTX 互转，凡「部分」按 3.3 口径不算达标。
 
-（Step 1 填充）
+| 编号 | 类别 | 功能名 | 基本/高级/不做 | 我们的实现位置 | 编辑器内验证方式 | PPTX 往返状态 | 对应版本 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| F01 | 页面、主题与母版 | 创建、复制、删除、重排幻灯片 | 基本 | SlideKit 缩略图面板（ui.thumbnails）+ src/app/App.tsx | 编辑器缩略图栏：新建/复制/删除/拖拽重排 | 未开始（v0.6.0） | v0.1.0 | 达标（编辑器侧） |
+| F02 | 页面、主题与母版 | 自定义幻灯片尺寸和方向 | 基本 | model.ts `ratio`/`size`/`resolveSize`；App.tsx 比例下拉（16:9 / 4:3 / custom） | 编辑器切比例；`spctl validate tests/fixtures/ratio-4x3.ppjs`、`ratio-custom.ppjs` | 未开始（v0.6.0） | v0.1.0 | 达标（编辑器侧）；方向由宽高表达 |
+| F03 | 页面、主题与母版 | 纯色、图片和渐变背景 | 基本 | `Slide.background` 纯色（model.ts / slidekitAdapter / staticSlide） | 编辑器设背景色；`spctl validate` | 未开始（v0.6.0） | v0.7.0（图片/渐变） | 部分：仅纯色 |
+| F04 | 页面、主题与母版 | 撤销与重做 | 基本 | SlideKit undo/redo + src/app/animStore.ts `AnimHistory`（动画独立栈） | 编辑器 Ctrl+Z / Ctrl+Y（文档 + 动画两栈） | 未开始（v0.6.0） | v0.1.0 / v0.3.0 | 达标（编辑器侧） |
+| F05 | 页面、主题与母版 | 主题颜色和字体 | 基本 | model.ts `Theme`（accent/background/color/fontFamily）；validate 校验类型 | `spctl validate`；编辑器无主题编辑 UI | 未开始（v0.6.0） | v0.7.0 | 部分：字段在、编辑 UI 待做；幻灯片主题 ≠ 应用 UI 主题 |
+| F06 | 页面、主题与母版 | 母版、版式和占位符设计 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F07 | 页面、主题与母版 | 隐藏或跳过幻灯片 | 基本 | 待实现（Slide 无 skip 字段） | — | 未开始（v0.6.0） | v0.7.0 | 缺口；present 不跳过 |
+| F08 | 页面、主题与母版 | 节与可折叠幻灯片分组 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F09 | 页面、主题与母版 | 自动幻灯片编号 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F10 | 文本编辑与段落 | 字体、字号、颜色、加粗及其他样式 | 基本 | SlideKit 局部富文本 + `TextElement.fontSize/fontFamily/fontWeight/color` + Inspector（字号/颜色） | 编辑器选文本改样式；`spctl validate` | 未开始（v0.6.0） | v0.1.0 | 达标（编辑器侧） |
+| F11 | 文本编辑与段落 | 段落对齐、缩进与间距 | 基本 | `TextElement.align/valign/lineHeight` + SlideKit 工具栏对齐 | 编辑器工具栏对齐；lineHeight 字段级 | 未开始（v0.6.0） | v0.7.0 | 部分：缩进/段前段后无 |
+| F12 | 文本编辑与段落 | 项目符号与编号列表 | 基本 | 待实现（html 白名单无 ul/ol/li） | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F13 | 文本编辑与段落 | 文本与对象样式的格式刷 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F14 | 文本编辑与段落 | 查找与替换文本 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F15 | 文本编辑与段落 | 拼写检查 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F16 | 文本编辑与段落 | 文本方向与竖排布局 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F17 | 文本编辑与段落 | 文本自动适应与溢出处理 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F18 | 文本编辑与段落 | WordArt 与文字变形 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F19 | 图片与效果 | 插入、替换与裁剪图片 | 基本 | `ImageElement`（src/fit/opacity/rotation）+ assets data URI + 适配层 | 编辑器插入/拖拽缩放图片；裁剪无入口 | 未开始（v0.6.0） | v0.7.0（裁剪） | 部分：无裁剪 |
+| F20 | 图片与效果 | 插入 SVG 矢量图 | 基本 | `SvgElement`（asset/markup/css）+ surfaces.ts 同源渲染 | `tests/fixtures/table-chart.ppjs` 含 svg 元素，编辑器渲染 | 未开始（v0.6.0） | v0.2.0 | 达标（编辑器侧） |
+| F21 | 图片与效果 | 图片阴影、倒影与艺术效果 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F22 | 形状、图示与对象排版 | 可编辑形状与连接线 | 基本 | `ShapeElement`（rect/ellipse/line）+ SlideKit 形状；连接线无 | 编辑器插入/拖拽形状；`spctl validate` | 未开始（v0.6.0） | v0.7.0（连接线） | 部分：无连接线对象 |
+| F23 | 形状、图示与对象排版 | 组合与取消组合对象 | 基本 | 待实现（无 group 模型） | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F24 | 形状、图示与对象排版 | 对齐、分布与重新排序对象 | 基本 | SlideKit 多选对齐/分布/图层 + `elements` 数组序 = z 序（格式不变量 5） | 编辑器多选 → 对齐/分布/上下移层 | 未开始（v0.6.0） | v0.1.0 | 达标（编辑器侧） |
+| F25 | 形状、图示与对象排版 | 形状填充、渐变与线条样式 | 基本 | `ShapeElement.fill/stroke/strokeWidth/radius` + 适配层 roundRect 近似 | 编辑器改填充/描边；`spctl validate` | 未开始（v0.6.0） | v0.7.0（渐变/虚线） | 部分：渐变/虚线/箭头无 |
+| F26 | 形状、图示与对象排版 | SmartArt 版式与节点编辑 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F27 | 形状、图示与对象排版 | 形状合并（联合/相交/相减）与顶点编辑 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F28 | 形状、图示与对象排版 | 插入与旋转 3D 模型 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F29 | 表格编辑与格式 | 原生表格与行/列编辑 | 基本 | `TableElement`（columns/rows/cells/header/style）+ surfaces.ts 表格注入编辑 + Inspector | 编辑器改单元格文本/样式 | 未开始（v0.6.0） | v0.2.0 / v0.7.0（行列增删） | 部分：行列增删 UI 待补 |
+| F30 | 表格编辑与格式 | 合并与拆分表格单元格 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F31 | 表格编辑与格式 | 表格边框、底纹与文本格式 | 基本 | `TableStyle`（headerBg/zebra/borderColor/cellPad/radius）+ 单元格 bg/color/bold/align + cell html 富文本 | 编辑器/Inspector 改表格样式 | 未开始（v0.6.0） | v0.2.0 | 部分：逐格边框无 |
+| F32 | 图表、数据关联与内容嵌入 | 图表与图表数据编辑 | 基本 | `ChartElement.option`（ECharts-shaped 纯 JSON）+ charts-lite（surfaces.ts 仅 bar/line/pie）+ Inspector 标题/系列 | 编辑器看图表；数据经 table `source` 联动 | 未开始（v0.6.0） | v0.2.0 / v0.8.0（全类型） | 部分：仅 3 类图表 |
+| F33 | 图表、数据关联与内容嵌入 | 带源数据刷新的关联表格或图表 | 基本 | `chart.source` → 同页 table id + `chartOptionFromTable`（v0.2.0） | 编辑器改表格数据 → 图表跟随；validate 校验 source 目标 | 未开始（v0.6.0） | v0.2.0 | 达标（编辑器侧） |
+| F34 | 图表、数据关联与内容嵌入 | 嵌入支持公式的可编辑电子表格 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F35 | 图表、数据关联与内容嵌入 | 打开和编辑嵌入的 Office 对象（OLE） | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F36 | 超链接与交互跳转 | 文本或图形超链接 | 基本 | `ElementBase.link`（{slideId}，格式不变量 4 `link` 指向 slide id）；文本 html 白名单无 `<a>`，无编辑 UI | `spctl validate` link 校验 | 未开始（v0.6.0） | v0.7.0 | 部分：仅元素级 link 字段 |
+| F37 | 超链接与交互跳转 | 动作按钮、悬停动作与自定义跳转 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F38 | 对象动画与页面转场 | 幻灯片切换 | 基本 | `Slide.transition`（fade）+ AnimationPane 页转场编辑 + presentController `applyTransition` | 编辑器动画页签改转场时长/开关 | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；仅 fade |
+| F39 | 对象动画与页面转场 | 对象进入、强调与退出动画 | 高级 | src/anim/effects.ts（12 个 PPTX-safe 效果）+ engine.ts + AnimationPane + animStore | 编辑器动画窗格添加/计时/预览；`tests/anim.test.ts` | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；**按 Univer 口径属高级项，我们提前啃了高级项里最难的块** |
+| F40 | 对象动画与页面转场 | Morph 切换 | 高级 | 待实现（`morphId` 字段保留） | — | 未开始（v0.6.0） | v0.8.0 | 跨页 morph 落 v0.4.0+ |
+| F41 | 对象动画与页面转场 | 自定义运动路径与动画触发器 | 高级 | `motionPath`（path 点列）+ 三触发（onClick / withPrevious / afterPrevious）+ delayMs | 编辑器添加 motionPath / 改触发；`tests/anim.test.ts` | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧）；**按 Univer 口径属高级项** |
+| F42 | 音频、视频与录制 | 插入并播放音频 | 基本 | `MediaElement`（kind:audio）+ surfaces.ts `<audio>` 注入 + controls/loop/muted | 编辑器选中媒体元素控制条播放 | 未开始（v0.6.0） | v0.2.0 | 部分：无插入 UI（手写元素/示例） |
+| F43 | 音频、视频与录制 | 插入并播放视频 | 基本 | `MediaElement`（kind:video）+ surfaces.ts `<video>` 注入 + poster/fit/autoplay 等 | 编辑器选中媒体元素控制条播放 | 未开始（v0.6.0） | v0.2.0 | 部分：无插入 UI |
+| F44 | 音频、视频与录制 | 媒体裁剪、淡入淡出与书签 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F45 | 音频、视频与录制 | 录制演示、旁白与摄像头视频 | 不做 | 不做（MP4 录制，v1 非目标） | — | — | — | 不进分母 |
+| F46 | 放映与演讲者工具 | 全屏演示与幻灯片导航 | 基本 | presentController.ts（全屏 + document capture 键鼠 + 页导航）+ engine.ts 点击组推进 | 编辑器放映；`scripts/anim-evidence.ts` presentRun | 未开始（v0.6.0） | v0.3.0 | 达标（编辑器侧） |
+| F47 | 放映与演讲者工具 | 创建与编辑演讲者备注 | 基本 | `Slide.notes` 字段预留（model.ts），无编辑 UI | — | 未开始（v0.6.0） | v0.7.0 | 部分：仅字段 |
+| F48 | 放映与演讲者工具 | 演讲者视图（备注、下一张、计时） | 高级 | 待实现（需双屏） | — | 未开始（v0.6.0） | v0.8.0 | |
+| F49 | 放映与演讲者工具 | 激光笔与自由手绘放映批注 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F50 | 放映与演讲者工具 | 定时自动换页与循环放映 | 基本 | 待实现 | — | 未开始（v0.6.0） | v0.7.0 | 缺口 |
+| F51 | 协作、版本与访问安全 | 实时协同编辑 | 不做 | 不做（CRDT 协作，v1 非目标） | — | — | — | 不进分母 |
+| F52 | 协作、版本与访问安全 | 内容评论与回复 | 不做 | 不做（协作/账号云） | — | — | — | 不进分母 |
+| F53 | 协作、版本与访问安全 | 查看与恢复历史版本 | 不做 | 不做（账号云/协作服务） | — | — | — | 不进分母 |
+| F54 | 协作、版本与访问安全 | 文件密码、加密与 IRM | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F55 | 文件格式、宏与兼容性 | 导入 PPT 和 PPTX | 基本 | 待实现（v0.6.0 主战场） | — | 未开始（v0.6.0） | v0.6.0 | 缺口 |
+| F56 | 文件格式、宏与兼容性 | 导出 PPTX | 基本 | 待实现（v0.6.0） | — | 未开始（v0.6.0） | v0.6.0 | 缺口 |
+| F57 | 文件格式、宏与兼容性 | PPTX 往返保留演讲者备注 | 基本 | 待实现（依赖 F47 + PPTX 往返） | — | 未开始（v0.6.0） | v0.6.0 | 缺口 |
+| F58 | 文件格式、宏与兼容性 | PPTX 往返保留切换效果 | 基本 | 待实现（依赖 F38 + PPTX 往返） | — | 未开始（v0.6.0） | v0.6.0 | 缺口 |
+| F59 | 文件格式、宏与兼容性 | PPTX 往返保留对象动画 | 基本 | 待实现（依赖 F39/F41 + PPTX 往返） | — | 未开始（v0.6.0） | v0.6.0 | 缺口 |
+| F60 | 文件格式、宏与兼容性 | 运行 VBA 宏与 ActiveX 控件 | 不做 | 不做（VBA 宏与 ActiveX） | — | — | — | 不进分母 |
+| F61 | 打印与文件输出 | 打印幻灯片、讲义与备注页 | 基本 | scripts/export.ts（PDF 按页 / 逐页 PNG / 长图）；讲义/备注页版式无 | 导出命令；`docs/reports/v0.2.0.md` 实测 | 未开始（v0.6.0） | v0.7.0（讲义/备注页） | 部分：无讲义/备注版式 |
+| F62 | 打印与文件输出 | 设计讲义母版与备注页母版 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
+| F63 | 打印与文件输出 | 不依赖系统打印的直接 PDF 导出 | 基本 | scripts/export.ts + src/export/staticSlide.ts（本地 Edge，settled frame） | `npx tsx scripts/export.ts tests/fixtures/table-chart.ppjs tests/out/export` | 未开始（v0.6.0） | v0.2.0 | 达标（编辑器侧） |
+| F64 | 打印与文件输出 | 将幻灯片另存为 PNG/JPEG | 基本 | scripts/export.ts（逐页 PNG + 长图） | 导出命令产物 `page-01..png`、`export-long.png` | 未开始（v0.6.0） | v0.2.0 | 达标（编辑器侧）；PNG 有、JPEG 无 |
+| F65 | 打印与文件输出 | 将幻灯片与时序直接渲染为视频 | 不做 | 不做（MP4 录制，v1 非目标） | — | — | — | 不进分母 |
+| F66 | 无障碍与阅读顺序 | 替代文本与阅读顺序设置 | 高级 | 待实现 | — | 未开始（v0.6.0） | v0.8.0 | |
 
 ## 区 2 · 保真探针台账（99 条）
 
-（Step 1 填充）
+**口径**：探针原文取自 Casual Slides `docs/FIDELITY_TRACKER.md`（main，99 条 A–K；提示词所说 87 条为 wave 7o 历史快照，见文件头）。状态三档：`carried` = 我们的 `.ppjs` 模型/渲染有对应承载；`approximated` = 有近似（有损/语义降级）；`dropped` = `.ppjs` 当前无承载（v0.6.0 保真台账逐条复查：扩 schema 或 passthrough）。本表衡量**我们的模型对 OOXML 能力的承载**，与 Casual Slides 自身的 93✅/6❌ 不是同一个数。v0.3.5 时点 PPTX 往返未开始，验证方式一栏均为 `.ppjs`/渲染侧可复现的验证。
+
+| 编号 | 探针名 | 覆盖的 OOXML 部件/能力 | 我们的实现位置 | 验证方式 | 状态 | 对应版本 |
+|---|---|---|---|---|---|---|
+| A1 | Slide dimensions (`<p:sldSz>`) | 幻灯片尺寸 | model.ts `ratio`/`size`/`resolveSize` | `spctl validate`；ratio fixtures | carried | v0.1.0 |
+| A2 | Background — solid fill (`<p:bg><p:bgPr>`) | 背景纯色 | `Slide.background`（model.ts / staticSlide） | 编辑器；`spctl validate` | carried | v0.1.0 |
+| A3 | Background — gradient (`<a:gradFill>`) | 渐变背景 | 无（background 仅纯色） | — | dropped | v0.6.0 评估 |
+| A4 | Background — picture (`<a:blipFill>`) | 图片背景 | 无 | — | dropped | v0.6.0 评估 |
+| A5 | Background — theme ref (`<p:bgRef idx>`) | 主题背景引用 | 无 | — | dropped | v0.6.0 评估 |
+| A6 | Slide hidden flag (`<p:sld show="0">`) | 隐藏页 | 无（Slide 无 skip 字段） | — | dropped | v0.6.0 评估 |
+| A7 | Slide transitions (`<p:transition>`) | 页转场 | `Slide.transition`（fade）+ presentController | AnimationPane 页转场编辑；anim.test | carried | v0.3.0 |
+| A8 | Slide animations (`<p:timing>`) | 对象动画 | `Slide.steps/actions` + src/anim（12 词表） | `tests/anim.test.ts`；AnimationPane | carried | v0.3.0 |
+| A9 | Speaker notes (`<p:notesSlide>`) | 备注页 | `Slide.notes` 字段（无编辑 UI） | `spctl validate`；UI 待 v0.7.0 | carried | v0.1.0（字段） |
+| A10 | Slide layout reference (`r:id`) | 版式引用 | 无 | — | dropped | v0.6.0 评估 |
+| A11 | Slide master reference | 母版引用 | 无 | — | dropped | v0.6.0 评估 |
+| B1 | Text content (`<a:t>`) | 文本内容 | `TextElement.html` | `spctl validate`；编辑器 | carried | v0.1.0 |
+| B2 | Font size (`<a:rPr sz>`) | 字号 | `TextElement.fontSize` | Inspector；validate | carried | v0.1.0 |
+| B3 | Font family (`<a:latin typeface>`) | 字体族 | `fontFamily` + theme.fontFamily | validate；编辑器 | carried | v0.1.0 |
+| B4 | East-Asian / complex-script fonts (`<a:ea>`, `<a:cs>`) | 多文种字体 | 无（单一 fontFamily 槽） | — | dropped | v0.6.0 评估 |
+| B5 | Bold (`<a:rPr b>`) | 粗体 | html `<b>` / fontWeight | 编辑器 | carried | v0.1.0 |
+| B6 | Italic (`<a:rPr i>`) | 斜体 | html `<i>` | 编辑器 | carried | v0.1.0 |
+| B7 | Underline (`<a:rPr u>`) | 下划线 | html `<u>` | 编辑器 | carried | v0.1.0 |
+| B8 | Strikethrough (`<a:rPr strike>`) | 删除线 | html `<s>` | 编辑器 | carried | v0.1.0 |
+| B9 | Subscript / superscript (`baseline`) | 上下标 | 无 | — | dropped | v0.6.0 评估 |
+| B10 | Font color — srgbClr | 文本颜色 | text.color + `<span style="color:...">` | validate 白名单；编辑器 | carried | v0.1.0 |
+| B11 | Font color — schemeClr | 主题色 | 无（color 仅 hex，无 scheme 引用） | — | dropped | v0.6.0 评估 |
+| B12 | Font color — prstClr / sysClr | 命名色/系统色 | 存为 hex 字符串 | validate | carried | v0.1.0 |
+| B13 | Highlight color (`<a:highlight>`) | 高亮底色 | 无 | — | dropped | v0.6.0 评估 |
+| B14 | Letter spacing (`<a:rPr spc>`) | 字间距 | 无 | — | dropped | v0.6.0 评估 |
+| B15 | Text outline (`<a:rPr><a:ln>`) | 文字描边 | 无 | — | dropped | v0.6.0 评估 |
+| B16 | Multi-run paragraphs | 富文本多 run | html 白名单（b/i/u/s/code/br/span） | validate 白名单；编辑器 | carried | v0.1.0 |
+| B17 | Hyperlinks (`<a:hlinkClick>`) | 超链接 run | 无（白名单不含 `<a>`；元素级 link 另见 F36） | — | dropped | v0.6.0 评估 |
+| C1 | Multi-paragraph (`<a:p>` repeats) | 多段落 | html `<br>` 换行（非 `<p>` 段落语义） | validate；编辑器 | approximated | v0.1.0 |
+| C2 | Paragraph alignment (`<a:pPr algn>`) | 段落对齐 | `TextElement.align` | Inspector；validate | carried | v0.1.0 |
+| C3 | Paragraph indentation (`marL`/`indent`) | 段落缩进 | 无 | — | dropped | v0.6.0 评估 |
+| C4 | Line spacing (`<a:lnSpc>`) | 行距 | `TextElement.lineHeight` | validate；编辑器 | carried | v0.1.0 |
+| C5 | Space before / after (`<a:spcBef>`/`<a:spcAft>`) | 段前段后距 | 无 | — | dropped | v0.6.0 评估 |
+| C6 | Bullets — char (`<a:buChar>`) | 项目符号 | 无（白名单无列表标签） | — | dropped | v0.6.0 评估 |
+| C7 | Bullets — auto-numbered (`<a:buAutoNum>`) | 自动编号 | 无 | — | dropped | v0.6.0 评估 |
+| C8 | Bullet indent levels (`<a:pPr lvl>`) | 列表级别 | 无 | — | dropped | v0.6.0 评估 |
+| C9 | RTL paragraphs (`<a:pPr rtl>`) | 从右到左 | 无 | — | dropped | v0.6.0 评估 |
+| C10 | Text frame insets (`<a:bodyPr ins>`) | 文本框内边距 | 无 | — | dropped | v0.6.0 评估 |
+| C11 | Text frame vertical anchor (`<a:bodyPr anchor>`) | 垂直锚点 | `TextElement.valign` | validate；编辑器 | carried | v0.1.0 |
+| C12 | Text frame rotation (`<a:bodyPr rot>`) | 文本框旋转 | `ElementBase.rotation` | adapter；validate | carried | v0.1.0 |
+| C13 | Text frame autofit (`<a:normAutofit>`) | 自动缩放 | 无 | — | dropped | v0.6.0 评估 |
+| C14 | Text wrap (`<a:bodyPr wrap>`) | 文本环绕 | 无 | — | dropped | v0.6.0 评估 |
+| D1 | Position (`<a:xfrm><a:off>`) | 位置 | `ElementBase.x/y` | validate；编辑器 | carried | v0.1.0 |
+| D2 | Size (`<a:xfrm><a:ext>`) | 尺寸 | `ElementBase.w/h` | validate；编辑器 | carried | v0.1.0 |
+| D3 | Rotation (`<a:xfrm @rot>`) | 旋转 | `ElementBase.rotation` | adapter；validate | carried | v0.1.0 |
+| D4 | Flip H / V (`@flipH/@flipV`) | 水平/垂直翻转 | 无 | — | dropped | v0.6.0 评估 |
+| D5 | Preset geometry (`<a:prstGeom prst>`) | 预设几何 | shape 仅 rect/ellipse/line（radius→roundRect 近似） | validate；adapter | approximated | v0.1.0 |
+| D6 | Custom geometry (`<a:custGeom>`) | 自定义路径 | 无 | — | dropped | v0.6.0 评估 |
+| D7 | Solid fill — srgbClr | 纯色填充 | `ShapeElement.fill` | validate；编辑器 | carried | v0.1.0 |
+| D8 | Solid fill — schemeClr | 主题色填充 | 无（hex only） | — | dropped | v0.6.0 评估 |
+| D9 | Gradient fill (`<a:gradFill>`) | 渐变填充 | 无 | — | dropped | v0.6.0 评估 |
+| D10 | Pattern fill (`<a:pattFill>`) | 图案填充 | 无 | — | dropped | v0.6.0 评估 |
+| D11 | Picture fill on shape | 图片填充 | 无 | — | dropped | v0.6.0 评估 |
+| D12 | No fill (`<a:noFill>`) | 无填充 | `fill` 缺省 = 无填充（round-trip 保留） | validate；adapter | carried | v0.1.0 |
+| D13 | Outline color (srgbClr) | 描边颜色 | `ShapeElement.stroke` | validate；编辑器 | carried | v0.1.0 |
+| D14 | Outline weight | 线宽 | `ShapeElement.strokeWidth` | validate；编辑器 | carried | v0.1.0 |
+| D15 | Outline dash pattern (`<a:prstDash>`) | 虚线样式 | 无 | — | dropped | v0.6.0 评估 |
+| D16 | Outline cap (`<a:ln @cap>`) | 线端帽 | 无 | — | dropped | v0.6.0 评估 |
+| D17 | Arrowheads (`<a:headEnd>`/`<a:tailEnd>`) | 箭头 | 无 | — | dropped | v0.6.0 评估 |
+| D18 | Shape shadow (`<a:outerShdw>`) | 形状阴影 | 无 | — | dropped | v0.6.0 评估 |
+| D19 | Glow / reflection / blur | 辉光/反射/模糊 | 无 | — | dropped | v0.6.0 评估 |
+| D20 | 3D rotation / extrusion | 3D 旋转挤出 | 无 | — | dropped | v0.6.0 评估 |
+| D21 | Inline shape text (`<p:sp>` + `<p:txBody>`) | 形状内文本 | 拆为独立 text 元素（视觉保留、绑定丢失） | adapter；编辑器 | approximated | v0.1.0 |
+| E1 | Embedded bytes (`<a:blip r:embed>`) | 嵌入图片字节 | `image.src` data URI + `assets` | validate；编辑器 | carried | v0.1.0 |
+| E2 | Linked images (`<a:blip r:link>`) | 链接图片 | `image.src` 字符串（可 URL） | validate | carried | v0.1.0 |
+| E3 | Image cropping (`<a:srcRect>`) | 图片裁剪 | 无 | — | dropped | v0.6.0 评估 |
+| E4 | Image transparency (`<a:alphaModFix>`) | 图片透明度 | `ElementBase.opacity` | validate；adapter | carried | v0.1.0 |
+| E5 | Image colour adjust (lum/duotone/grayscale) | 图片颜色调整 | 无 | — | dropped | v0.6.0 评估 |
+| E6 | Image effects (`<a:effectLst>`) | 图片效果 | 无 | — | dropped | v0.6.0 评估 |
+| E7 | Image rotation / flip | 图片旋转/翻转 | rotation 有、flip 无 | adapter | approximated | v0.1.0 |
+| F1 | Group shapes (`<p:grpSp>`) | 组合形状 | 无（无 group 元素） | — | dropped | v0.6.0 评估 |
+| F2 | Group transform (offset+ext+chOff+chExt) | 组合变换 | 无 | — | dropped | v0.6.0 评估 |
+| F3 | Connector lines (`<p:cxnSp>`) | 连接线 | `shape:line` 近似（无连接语义） | validate；编辑器 | approximated | v0.1.0 |
+| F4 | Line shapes (prstGeom `line`) | 线条形状 | `shape:line` | validate；编辑器 | carried | v0.1.0 |
+| G1 | Table presence (`<a:tbl>`) | 表格存在 | `TableElement`（v0.2.0） | validate；surfaces 渲染 | carried | v0.2.0 |
+| G2 | Cells / rows / cols | 单元格/行/列 | `table.columns/rows/cells` | validate；surfaces 渲染 | carried | v0.2.0 |
+| G3 | Cell fill / borders / text | 单元格填充/边框/文本 | `TableStyle` 级边框/斑马纹 + cell bg/color/bold | validate；surfaces 渲染 | approximated | v0.2.0 |
+| G4 | Merged cells (`gridSpan`/`rowSpan`) | 合并单元格 | 无 | — | dropped | v0.6.0 评估 |
+| H1 | Chart presence (`<p:graphicFrame>` → chart) | 图表存在 | `ChartElement` | validate；surfaces 渲染 | carried | v0.2.0 |
+| H2 | Chart data | 图表数据 | `chart.option` + `source` table 联动 | validate；surfaces 渲染 | carried | v0.2.0 |
+| H3 | Chart type / style | 图表类型/样式 | charts-lite 仅 bar/line/pie | surfaces 渲染 | approximated | v0.2.0 |
+| I1 | Slide layout XML passthrough | 版式 XML 透传 | 无 | — | dropped | v0.6.0 评估 |
+| I2 | Slide master XML passthrough | 母版 XML 透传 | 无 | — | dropped | v0.6.0 评估 |
+| I3 | Placeholder geometry inheritance | 占位符几何继承 | 无 | — | dropped | v0.6.0 评估 |
+| I4 | Placeholder default text style inheritance | 占位符样式继承 | 无 | — | dropped | v0.6.0 评估 |
+| I5 | Date / page-number / footer placeholders | 日期/页码/页脚占位符 | 无 | — | dropped | v0.6.0 评估 |
+| I6 | Layout background fill | 版式背景继承 | 无 | — | dropped | v0.6.0 评估 |
+| J1 | Theme XML passthrough | 主题 XML 透传 | 无（theme 仅少量字段） | — | dropped | v0.6.0 评估 |
+| J2 | Colour scheme resolution (`schemeClr` → hex) | 颜色方案解析 | `Theme` 静态槽（accent/background/color），无 scheme 解析 | validate | approximated | v0.1.0 |
+| J3 | Font scheme (major / minor) | 字体方案 | `theme.fontFamily` 单值 | validate | approximated | v0.1.0 |
+| J4 | Format scheme (default fills/lines/effects) | 格式方案默认 | 无 | — | dropped | v0.6.0 评估 |
+| K1 | Title / author / company metadata | 文档元数据 | `title` + `meta{author,company,subject,event}` | validate | carried | v0.1.0 |
+| K2 | Custom properties | 自定义属性 | 无 | — | dropped | v0.6.0 评估 |
+| K3 | Default text style (`<p:defaultTextStyle>`) | 默认文本样式 | 无 | — | dropped | v0.6.0 评估 |
+| K4 | Headers / footers (`<p:hf>`) | 页眉页脚 | 无 | — | dropped | v0.6.0 评估 |
+| K5 | Comments (`<p:cm>`) | 批注 | 无 | — | dropped | v0.6.0 评估 |
+| K6 | Audio / video | 音视频 | `MediaElement`（audio/video） | validate；surfaces 渲染 | carried | v0.2.0 |
+| K7 | SmartArt (`<a:graphicData>` diagram) | SmartArt | 无 | — | dropped | v0.6.0 评估 |
+| K8 | Ink | 墨迹 | 无 | — | dropped | v0.6.0 评估 |
 
 ## 区 3 · 已知偏差与口径（含 v0.3.0 六条偏差归档）
 
@@ -45,6 +214,17 @@
 - **主题偏好不进 `.ppjs`**：应用 UI 主题（浅色/深色/液态玻璃等，v0.3.6）是应用偏好，不作为幻灯片数据写进 `.ppjs`；`.ppjs` 的 `theme` 字段是幻灯片自身配色（文档内容），两者不得混淆。
 - 覆盖率数字必须按区 1 逐项数出来，不估算、不粉饰；「不做」不进分母；读不到的项标「待核」并计入分母说明。
 
-## 区 4 · 特色功能区
+## 区 4 · 特色功能区（通俗版六场景 · 验收条目）
 
-（Step 1 填充）
+**版本主线**：A 对应 **v0.1.0 底座 → v0.3.0 字段级 diff → v0.4.0 参数化 → v0.9.0 Skill 合流 → v1.0.0 关账**；B 对应 **v0.2.0 settled frame 纪律 → v0.3.0 引擎 → v1.0.0 关账**。
+
+| 场景 | 验收说明 | 对应版本 | 跑哪条命令/脚本 | 期望结果 |
+|---|---|---|---|---|
+| A1 | 原子指令改第 3 页副标题入场 600→300ms，`spctl diff` 只有一处，无对话往返、无截图验收；人再拖到 250ms 也只改这一行 | A 主线（v0.1.0 → v0.3.0 字段级 diff；v0.4.0 参数化） | `npx tsx src/cli/spctl.ts diff tests/fixtures/v1.ppjs tests/fixtures/v2.ppjs` | `~ slides[2].steps[0].actions[0].durationMs  600 -> 300`；`1 difference(s)` |
+| A2 | 甲方发回一版：「第 5 页标题改了 / 第 12 页删了张图 / 动画时长动了 3 处」清单，不用开「比较并合并演示文稿」 | A 主线（v0.1.0 底座 → v0.3.0 diff） | `npx tsx src/cli/spctl.ts diff A.ppjs B.ppjs` | 每条差异一行带路径（`~ slides[i]...  a -> b`）+ `N difference(s)` |
+| A3 | AI 把某个字号写歪了，只补那一个数字，不重生成整份 | A 主线（基准 2） | `node scripts/bench.mjs`（基准 2）+ `npx tsx src/cli/spctl.ts diff before.ppjs after.ppjs` | 1 difference 路径指向 `slides[i].elements[j].fontSize`；写盘字节数见 `docs/reports/bench.json` |
+| B1 | 导出 PDF / 长图 / 打印讲义，无「标题淡入到一半被拍到」「柱状图只长到 60%」 | B 主线（v0.2.0 settled frame → v0.3.0 引擎） | `npx tsx scripts/export.ts tests/fixtures/anim-basic.ppjs tests/out/export` | 导出 HTML 无 `<script>`/动画；`export.pdf` 页数 = 幻灯片数；画面为终态（settled frame） |
+| B2 | 拖时间轴到第二条柱子冒出那一刻立刻定住，同一秒两次结果一致 | B 主线（v0.3.0 引擎 → 基准 4） | `node scripts/bench.mjs`（基准 4） | 同一 t 两次求帧一致 `deterministic=true`（帧值口径；像素口径见 bench.json 说明） |
+| B3 | 几十页带动画的稿子导出不用逐页播放/逐帧截图，低配笔记本不转风扇 | B 主线（基准 3） | `node scripts/bench.mjs`（基准 3） | 导出耗时/字节数写入 `bench.json`；`animationTriggered=false`（导出 HTML 无动画脚本） |
+
+> 额外对照：`README.md`「两个特色的一句话」为措辞固定版；`docs/COVERAGE.md` 本区为验收口径。后续每轮提示词的「上下文」须引用本区；凡涉及 diff / 导出 / 动画的 Step 必须回扣对应场景。
