@@ -1,0 +1,283 @@
+{
+  "generatedFor": "v0.3.6",
+  "standard": "WCAG 2.x contrast ratio; small UI text threshold 4.5:1 (large-text 3:1 allowance unused: host UI text is 11–13px)",
+  "rule": "insufficient contrast → increase tint density (glass bg alpha), never raise text opacity only",
+  "glassAlpha": {
+    "light": "rgba(255, 250, 245, 0.78)",
+    "dark": "rgba(34, 26, 22, 0.62)"
+  },
+  "backdrops": {
+    "light": {
+      "lightest": "#fdf6f0",
+      "busiest": "#fbdeb4"
+    },
+    "dark": {
+      "lightest": "#0f0c0a",
+      "busiest": "#5c3c13"
+    }
+  },
+  "rows": [
+    {
+      "mode": "light",
+      "bg": "glass@lightest",
+      "bgHex": "#fff9f4",
+      "text": "text",
+      "fg": "#302621",
+      "ratio": 14.11,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "glass@lightest",
+      "bgHex": "#fff9f4",
+      "text": "muted",
+      "fg": "#6c615b",
+      "ratio": 5.75,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "glass@lightest",
+      "bgHex": "#fff9f4",
+      "text": "accent-text",
+      "fg": "#b15613",
+      "ratio": 4.78,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "glass@busiest",
+      "bgHex": "#fef4e7",
+      "text": "text",
+      "fg": "#302621",
+      "ratio": 13.55,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "glass@busiest",
+      "bgHex": "#fef4e7",
+      "text": "muted",
+      "fg": "#6c615b",
+      "ratio": 5.52,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "glass@busiest",
+      "bgHex": "#fef4e7",
+      "text": "accent-text",
+      "fg": "#b15613",
+      "ratio": 4.59,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "solid-fallback",
+      "bgHex": "#fbf4ee",
+      "text": "text",
+      "fg": "#302621",
+      "ratio": 13.53,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "solid-fallback",
+      "bgHex": "#fbf4ee",
+      "text": "muted",
+      "fg": "#6c615b",
+      "ratio": 5.51,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "solid-fallback",
+      "bgHex": "#fbf4ee",
+      "text": "accent-text",
+      "fg": "#b15613",
+      "ratio": 4.58,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "surface-1",
+      "bgHex": "#fffdfc",
+      "text": "text",
+      "fg": "#302621",
+      "ratio": 14.53,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "surface-1",
+      "bgHex": "#fffdfc",
+      "text": "muted",
+      "fg": "#6c615b",
+      "ratio": 5.92,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "surface-1",
+      "bgHex": "#fffdfc",
+      "text": "accent-text",
+      "fg": "#b15613",
+      "ratio": 4.92,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "light",
+      "bg": "accent-solid",
+      "bgHex": "#ed7d31",
+      "text": "on-accent",
+      "fg": "#1c1206",
+      "ratio": 6.66,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@lightest",
+      "bgHex": "#1b1511",
+      "text": "text",
+      "fg": "#fbede6",
+      "ratio": 15.8,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@lightest",
+      "bgHex": "#1b1511",
+      "text": "muted",
+      "fg": "#c1b5ae",
+      "ratio": 9.03,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@lightest",
+      "bgHex": "#1b1511",
+      "text": "accent-text",
+      "fg": "#ffba93",
+      "ratio": 10.93,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@busiest",
+      "bgHex": "#382715",
+      "text": "text",
+      "fg": "#fbede6",
+      "ratio": 12.5,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@busiest",
+      "bgHex": "#382715",
+      "text": "muted",
+      "fg": "#c1b5ae",
+      "ratio": 7.14,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "glass@busiest",
+      "bgHex": "#382715",
+      "text": "accent-text",
+      "fg": "#ffba93",
+      "ratio": 8.64,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "solid-fallback",
+      "bgHex": "#241d19",
+      "text": "text",
+      "fg": "#fbede6",
+      "ratio": 14.51,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "solid-fallback",
+      "bgHex": "#241d19",
+      "text": "muted",
+      "fg": "#c1b5ae",
+      "ratio": 8.29,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "solid-fallback",
+      "bgHex": "#241d19",
+      "text": "accent-text",
+      "fg": "#ffba93",
+      "ratio": 10.04,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "surface-1",
+      "bgHex": "#0e0c0b",
+      "text": "text",
+      "fg": "#fbede6",
+      "ratio": 17.06,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "surface-1",
+      "bgHex": "#0e0c0b",
+      "text": "muted",
+      "fg": "#c1b5ae",
+      "ratio": 9.75,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "surface-1",
+      "bgHex": "#0e0c0b",
+      "text": "accent-text",
+      "fg": "#ffba93",
+      "ratio": 11.8,
+      "threshold": 4.5,
+      "pass": true
+    },
+    {
+      "mode": "dark",
+      "bg": "accent-solid",
+      "bgHex": "#ea7f3a",
+      "text": "on-accent",
+      "fg": "#1c1206",
+      "ratio": 6.67,
+      "threshold": 4.5,
+      "pass": true
+    }
+  ],
+  "failures": [],
+  "ok": true
+}

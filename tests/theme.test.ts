@@ -516,3 +516,74 @@ describe("palette generation", () => {
     }
   });
 });
+
+/* --------------------- glass guard rules + export isolation --------------------- */
+
+describe("glass.css guard rules (Step 4)", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+  const g = read("src/theme/glass.css");
+  const tokens = read("src/theme/tokens.css");
+
+  it("material applies only under the glass skin", () => {
+    expect(g).toContain('[data-sp-skin="glass"] .sp-glass');
+    expect(g).toMatch(/backdrop-filter:\s*blur\(var\(--sp-glass-blur\)\)\s*saturate\(var\(--sp-glass-saturate\)\)/);
+  });
+
+  it("quantities stay within the frozen ranges: blur 20–24px, saturate 160–180%, radius 20–28px", () => {
+    const blur = Number(/--sp-glass-blur:\s*(\d+)px/.exec(tokens)?.[1]);
+    const sat = Number(/--sp-glass-saturate:\s*(\d+)%/.exec(tokens)?.[1]);
+    const radius = Number(/--sp-glass-radius:\s*(\d+)px/.exec(tokens)?.[1]);
+    expect(blur).toBeGreaterThanOrEqual(20);
+    expect(blur).toBeLessThanOrEqual(24);
+    expect(sat).toBeGreaterThanOrEqual(160);
+    expect(sat).toBeLessThanOrEqual(180);
+    expect(radius).toBeGreaterThanOrEqual(20);
+    expect(radius).toBeLessThanOrEqual(28);
+  });
+
+  it("has same-tone solid fallbacks for reduced transparency, forced colors, solid switch and low power", () => {
+    expect(g).toMatch(/prefers-reduced-transparency:\s*reduce/);
+    expect(g).toMatch(/forced-colors:\s*active/);
+    expect(g).toContain('data-sp-solid="1"');
+    expect(g).toContain('data-sp-lowpower="1"');
+    expect(g).toContain("--sp-glass-solid");
+  });
+
+  it("never animates blur (no transition/keyframes on backdrop-filter)", () => {
+    const cssOnly = g.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(cssOnly).not.toMatch(/transition[^;{}]*backdrop-filter/);
+    expect(cssOnly).not.toMatch(/@keyframes/);
+  });
+
+  it("caps glass at two layers — a third nested glass layer degrades to solid", () => {
+    expect(g).toContain(".sp-glass .sp-glass .sp-glass");
+    const thirdRule = g.slice(g.indexOf(".sp-glass .sp-glass .sp-glass"));
+    expect(thirdRule).toMatch(/backdrop-filter:\s*none/);
+  });
+
+  it("the editing canvas is never glass; panels default to solid surfaces", () => {
+    const app = read("src/theme/app.css");
+    const canvasRule = /\.sp-editor\s*\{([\s\S]*?)\}/.exec(app)?.[1] ?? "";
+    expect(canvasRule).not.toContain("backdrop-filter");
+    expect(canvasRule).toContain("background: var(--sp-bg)");
+  });
+});
+
+describe("theme isolation from export / document", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+  it("export and animation kernels never import the UI theme layer", () => {
+    for (const p of ["src/export/staticSlide.ts", "src/anim/engine.ts", "src/anim/actionRunner.ts", "src/adapter/slidekitAdapter.ts"]) {
+      const src = read(p);
+      expect(src, p).not.toMatch(/src\/theme|themeStore|theme\/tokens|data-sp-/);
+      expect(src, p).not.toContain("--sp-");
+    }
+  });
+
+  it("the theme store persists only theme fields under the frozen key", () => {
+    const src = read("src/theme/themeStore.ts");
+    expect(src).toContain('export const THEME_STORAGE_KEY = "spower.theme.v1"');
+    const persisted = JSON.parse(serializeTheme({ ...DEFAULT_THEME, skin: "glass", solidPanels: true }));
+    expect(Object.keys(persisted).sort()).toEqual(["mode", "skin", "solidPanels", "timeEnd", "timeStart"]);
+  });
+});

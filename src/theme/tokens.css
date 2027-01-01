@@ -100,7 +100,7 @@
     linear-gradient(180deg, #fdf6f0 0%, #f4efeb 100%);
 
   /* --- glass recipe tokens (see glass.css) --- */
-  --sp-glass-bg: rgba(255, 249, 243, 0.62);
+  --sp-glass-bg: rgba(255, 250, 245, 0.78);
   --sp-glass-blur: 22px;
   --sp-glass-saturate: 170%;
   --sp-glass-radius: 24px;
