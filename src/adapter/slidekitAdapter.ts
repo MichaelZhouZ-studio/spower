@@ -427,7 +427,8 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
       if (deckId !== el.id) base.ppjsId = el.id;
       if (isFiniteNumber(el.radius) && el.radius !== 0) base.ppjsRadius = el.radius;
 
-      if (el.type === "table" || el.type === "chart" || el.type === "media" || el.type === "svg") {
+      if (el.type === "table" || el.type === "chart" || el.type === "media" || el.type === "svg" ||
+          el.type === "connector" || el.type === "group") {
         // PATH B (v0.2.0, judged against SlideKit 0.2.0 sources):
         // - vendor document.js:209 `check(['text','shape','image'].includes(element.type),
         //   '不支持的元素类型')` — the element type set is closed;
@@ -635,7 +636,8 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
 
       // PATH B restore: placeholder shape → original extended element
       const ppjsType = (el as { ppjsType?: unknown }).ppjsType;
-      if (ppjsType === "table" || ppjsType === "chart" || ppjsType === "media" || ppjsType === "svg") {
+      if (ppjsType === "table" || ppjsType === "chart" || ppjsType === "media" || ppjsType === "svg" ||
+          ppjsType === "connector" || ppjsType === "group") {
         // the placeholder claimed its deck id above; the restored element IS
         // the same logical element — release the claim before minting.
         usedElIds.delete(String(pe.id));

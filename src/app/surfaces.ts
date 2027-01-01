@@ -12,10 +12,11 @@
  */
 
 import type { SlideKitDeck } from "../adapter/slidekitAdapter";
+import { autofitScale, connectorSvg, dashArray, gradientCss, imageCropCss } from "../features";
 
-export type ExtendedType = "table" | "chart" | "media" | "svg";
+export type ExtendedType = "table" | "chart" | "media" | "svg" | "connector" | "group";
 
-const EXTENDED_TYPES: readonly string[] = ["table", "chart", "media", "svg"];
+const EXTENDED_TYPES: readonly string[] = ["table", "chart", "media", "svg", "connector", "group"];
 
 const CHART_PALETTE = ["#5969d9", "#ff9e8a", "#56b4b0", "#f2c14e", "#9b6bb3", "#7bc86c"];
 
@@ -53,10 +54,14 @@ export function renderTableHtml(table: Record<string, unknown>): string {
     const tag = isHeader ? "th" : "td";
     const headBg = isHeader && typeof style.headerBg === "string" ? `background:${style.headerBg};color:#fff;` : "";
     return `<tr${rowBg}>${cells
-      .map((cell) => {
+      .map((cell, ci) => {
+        if (cell.merged === true) return "";
         const bold = isHeader || cell.bold === true ? "font-weight:600;" : "";
         const html = typeof cell.html === "string" ? cell.html : escapeText(String(cell.html ?? ""));
-        return `<${tag} contenteditable="true" data-cell="1" style="${headBg}${bold}${cellStyle(cell)}">${html}</${tag}>`;
+        const cs = typeof cell.colSpan === "number" && cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : "";
+        const rs = typeof cell.rowSpan === "number" && cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : "";
+        const border = typeof cell.border === "string" ? `border:${escapeText(cell.border)};` : "";
+        return `<${tag} contenteditable="true" data-cell="1" data-col="${ci}"${cs}${rs} style="${headBg}${bold}${border}${cellStyle(cell)}">${html}</${tag}>`;
       })
       .join("")}</tr>`;
   };
@@ -273,7 +278,7 @@ export function extendedElementId(el: Record<string, unknown>): string | null {
 /** Stable stamp of the payload — avoids pointless re-injection. */
 export function surfaceStamp(el: Record<string, unknown>): string {
   const data = (el.ppjsData ?? {}) as Record<string, unknown>;
-  return `${String(el.ppjsType)}|${JSON.stringify(data.columns ?? "")}|${JSON.stringify(data.rows ?? "")}|${JSON.stringify(data.option ?? "")}|${JSON.stringify(data.src ?? "")}|${JSON.stringify(data.markup ?? "")}`;
+  return `${String(el.ppjsType)}|${JSON.stringify(data.columns ?? "")}|${JSON.stringify(data.rows ?? "")}|${JSON.stringify(data.option ?? "")}|${JSON.stringify(data.src ?? "")}|${JSON.stringify(data.markup ?? "")}|${JSON.stringify(data.from ?? "")}|${JSON.stringify(data.to ?? "")}|${JSON.stringify(data.elements ?? "")}|${JSON.stringify(data.crop ?? "")}`;
 }
 
 /** Paint one surface node (used by injection AND by static export). */
@@ -291,7 +296,65 @@ export function renderSurfaceInner(el: Record<string, unknown>, hooks: SurfaceHo
   }
   if (t === "media") return renderMediaHtml(data, hooks.resolveAsset);
   if (t === "svg") return renderSvgContent(data, hooks.resolveAsset);
+  if (t === "connector") return renderConnector(data);
+  if (t === "group") return renderGroup(data, hooks, sameSlideElements);
   return "";
+}
+
+function renderConnector(data: Record<string, unknown>): string {
+  const from = (data.from ?? { x: 0, y: 0 }) as { x: number; y: number };
+  const to = (data.to ?? { x: 100, y: 100 }) as { x: number; y: number };
+  const w = typeof data.w === "number" && data.w > 0 ? data.w : Math.max(from.x, to.x) + 1;
+  const h = typeof data.h === "number" && data.h > 0 ? data.h : Math.max(from.y, to.y) + 1;
+  return `<div style="width:100%;height:100%">${connectorSvg({
+    from, to, arrow: data.arrow as "none" | "end" | "both" | undefined,
+    color: typeof data.color === "string" ? data.color : undefined,
+    width: typeof data.strokeWidth === "number" ? data.strokeWidth : undefined,
+  }, w, h)}</div>`;
+}
+
+function renderGroup(data: Record<string, unknown>, hooks: SurfaceHooks, sameSlideElements?: Array<Record<string, unknown>>): string {
+  const children = Array.isArray(data.elements) ? (data.elements as Array<Record<string, unknown>>) : [];
+  return children.map((c) => {
+    const style = `position:absolute;left:${Number(c.x) || 0}px;top:${Number(c.y) || 0}px;width:${Number(c.w) || 100}px;height:${Number(c.h) || 100}px;transform:rotate(${Number(c.rotation) || 0}deg);opacity:${typeof c.opacity === "number" ? c.opacity : 1}`;
+    const placeholder = { ppjsType: c.type, ppjsData: c, id: c.id };
+    const inner = EXTENDED_TYPES.includes(String(c.type))
+      ? renderSurfaceInner(placeholder, hooks, sameSlideElements)
+      : c.type === "text"
+        ? `<div style="font-size:${Number(c.fontSize) || 24}px;color:${escapeText(String(c.color ?? "#202a3a"))};white-space:pre-wrap">${typeof c.html === "string" ? c.html : ""}</div>`
+        : escapeText(String(c.html ?? ""));
+    return `<div style="${style}" data-element-id="${escapeText(String(c.id))}">${inner}</div>`;
+  }).join("");
+}
+
+/** Apply additive v0.7.0 visual fields to a native SlideKit node (no second renderer). */
+export function applyAdditiveNodeStyle(node: HTMLElement, raw: Record<string, unknown>): void {
+  const extras = (raw.ppjsExtras ?? {}) as Record<string, unknown>;
+  if (Object.keys(extras).length === 0) return;
+  const crop = extras.crop as { top?: number; right?: number; bottom?: number; left?: number } | undefined;
+  const clip = imageCropCss(crop);
+  if (clip) node.style.clipPath = clip;
+  const shape = node.querySelector<SVGElement>("svg rect, svg ellipse, svg line");
+  const grad = gradientCss(extras.fillGradient as never);
+  if (grad && shape && shape.tagName !== "line") {
+    shape.setAttribute("fill", "transparent");
+    node.style.backgroundImage = grad;
+  }
+  const dash = dashArray(extras.strokeDash as never);
+  if (dash && shape) shape.setAttribute("stroke-dasharray", dash);
+  if (typeof extras.indent === "number" || typeof extras.spaceBefore === "number" || typeof extras.spaceAfter === "number") {
+    const inner = node.querySelector<HTMLElement>(".sk-text-content, [contenteditable]");
+    if (inner) {
+      if (typeof extras.indent === "number") inner.style.textIndent = `${extras.indent}px`;
+      if (typeof extras.spaceBefore === "number") inner.style.marginTop = `${extras.spaceBefore}px`;
+      if (typeof extras.spaceAfter === "number") inner.style.marginBottom = `${extras.spaceAfter}px`;
+    }
+  }
+  if (extras.autofit === "shrink") {
+    const factor = autofitScale({ ...extras, w: raw.width, h: raw.height });
+    const inner = node.querySelector<HTMLElement>(".sk-text-content, [contenteditable]");
+    if (inner && factor < 1) inner.style.fontSize = `${factor}em`;
+  }
 }
 
 const activeDrag = new WeakSet<HTMLElement>();
@@ -394,6 +457,9 @@ export function syncSurfaces(root: HTMLElement, deck: SlideKitDeck, hooks: Surfa
   for (const slide of deck.slides) {
     const slideEls = slide.elements as Array<Record<string, unknown>>;
     for (const raw of slideEls) {
+      for (const node of Array.from(root.querySelectorAll<HTMLElement>(`[data-element-id="${cssEscapeId(String(raw.id))}"]`))) {
+        applyAdditiveNodeStyle(node, raw);
+      }
       const ppjsId = extendedElementId(raw);
       if (ppjsId === null) continue;
       const stamp = surfaceStamp(raw);

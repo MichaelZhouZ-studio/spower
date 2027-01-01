@@ -399,8 +399,16 @@ function validateTableElement(e: Record<string, unknown>, p: string, err: Sink["
       err(`${p}.rows[${i}].cells`, "row requires a cells array");
       return;
     }
-    if (colCount >= 0 && cells.length !== colCount) {
-      err(`${p}.rows[${i}].cells`, `row has ${cells.length} cells but the table declares ${colCount} columns`);
+    if (colCount >= 0) {
+      const rec = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+      const hasMerge = cells.some((c) => rec(c) &&
+        (c.colSpan !== undefined || c.rowSpan !== undefined || c.merged !== undefined));
+      const effective = hasMerge
+        ? cells.reduce((sum, c) => sum + (rec(c) && c.merged === true ? 0 : (rec(c) && typeof c.colSpan === "number" ? c.colSpan : 1)), 0)
+        : cells.length;
+      if (effective !== colCount) {
+        err(`${p}.rows[${i}].cells`, `row has ${effective} effective cells but the table declares ${colCount} columns`);
+      }
     }
     cells.forEach((cell, k) => {
       const cp = `${p}.rows[${i}].cells[${k}]`;
