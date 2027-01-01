@@ -33,7 +33,12 @@ import {
 } from "./animStore";
 import { applyAnimationPreset, type AnimationPreset, type PpjsAction, type Slide, type Step } from "../model";
 
-const CLASS_COLOR: Record<string, string> = { entr: "#3a9e5f", emph: "#d9a521", exit: "#c25a4a", path: "#4a7ec2" };
+const CLASS_COLOR: Record<string, string> = {
+  entr: "var(--sp-class-entr)",
+  emph: "var(--sp-class-emph)",
+  exit: "var(--sp-class-exit)",
+  path: "var(--sp-class-path)",
+};
 const PX_PER_MS = 0.14;
 const TRIGGER_ICON: Record<string, string> = { onClick: "🖱", withPrevious: "⇄", afterPrevious: "↳" };
 
@@ -180,7 +185,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
   const transition = (slide.transition ?? {}) as { type?: string; durationMs?: number; easing?: string };
 
   return (
-    <div ref={paneRef} onKeyDown={onKeyDown} style={{ borderTop: "1px solid #e3e6ea", padding: "6px 8px", fontSize: 12, background: "#fafbfc" }}>
+    <div ref={paneRef} onKeyDown={onKeyDown} className="sp-panel sp-ui sp-pane">
       {/* header */}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
         <strong>动画</strong>
@@ -238,7 +243,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
         </select>
         <button disabled={!hist.canUndo} onClick={() => hist.undo()} title="撤销（动画栈）">↶</button>
         <button disabled={!hist.canRedo} onClick={() => hist.redo()} title="重做（动画栈）">↷</button>
-        <span style={{ color: "#999" }}>{rows.length} 个效果</span>
+        <span style={{ color: "var(--sp-text-muted)" }}>{rows.length} 个效果</span>
       </div>
 
       {/* effect list with time bars */}
@@ -254,7 +259,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
                 onClick={() => setSelected(i)}
                 style={{
                   display: "grid", gridTemplateColumns: "150px 1fr 60px", alignItems: "center", gap: 6,
-                  padding: "2px 4px", background: isSel ? "#e8f0fe" : "transparent", cursor: "pointer", borderRadius: 4,
+                  padding: "2px 4px", background: isSel ? "var(--sp-selected)" : "transparent", cursor: "pointer", borderRadius: 4,
                 }}
               >
                 <span style={{ display: "flex", gap: 4, alignItems: "center", overflow: "hidden", whiteSpace: "nowrap" }}>
@@ -263,7 +268,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
                     {TRIGGER_ICON[r.trigger] ?? ""} {effectLabel(r.action)} · {elementName(slide, r.action.targetShapeIds?.[0] ?? "")}
                   </span>
                 </span>
-                <div style={{ position: "relative", height: 16, background: "#eef1f4", borderRadius: 3, overflow: "hidden" }}>
+                <div style={{ position: "relative", height: 16, background: "var(--sp-surface-3)", borderRadius: 3, overflow: "hidden" }}>
                   <div
                     onPointerDown={(ev) => startDrag(ev, i, "delay", typeof r.action.delayMs === "number" ? r.action.delayMs : 0)}
                     title="拖动调整延迟"
@@ -279,7 +284,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
                     />
                   </div>
                 </div>
-                <span style={{ color: "#888", textAlign: "right" }}>
+                <span style={{ color: "var(--sp-text-muted)", textAlign: "right" }}>
                   {(t.dur / 1000).toFixed(1)}s{typeof r.action.delayMs === "number" && r.action.delayMs > 0 ? ` +${(r.action.delayMs / 1000).toFixed(1)}s` : ""}
                 </span>
               </div>
@@ -290,7 +295,7 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
 
       {/* timing inspector */}
       {row && selAction && (
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "4px 6px", background: "#f1f4f7", borderRadius: 4 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "4px 6px", background: "var(--sp-surface-2)", borderRadius: 4 }}>
           <label>
             开始
             <select
@@ -342,12 +347,12 @@ export function AnimationPane({ slide, steps, selectedIds, hist, tick, onPreview
           <button onClick={() => onPreview(row.stepIndex)} title="播放自：单步预览（状态完全恢复）">▶ 播放自</button>
           <button onClick={() => { animMoveEffect(hist, slide, row.index, -1); setSelected(Math.max(0, row.index - 1)); }}>↑</button>
           <button onClick={() => { animMoveEffect(hist, slide, row.index, 1); setSelected(row.index + 1); }}>↓</button>
-          <button onClick={() => { animRemoveEffect(hist, slide, row.index); setSelected(null); }} style={{ color: "#c25a4a" }}>删除</button>
+          <button onClick={() => { animRemoveEffect(hist, slide, row.index); setSelected(null); }} style={{ color: "var(--sp-danger)" }}>删除</button>
         </div>
       )}
 
       {/* page transition */}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, color: "#555" }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, color: "var(--sp-text-muted)" }}>
         <span>页切换：</span>
         <select
           value={transition.type ?? "none"}

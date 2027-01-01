@@ -21,7 +21,7 @@ function num(v: unknown, fallback = 0): number {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-      <span style={{ width: 76, flexShrink: 0, color: "#555" }}>{label}</span>
+      <span style={{ width: 76, flexShrink: 0, color: "var(--sp-text-muted)" }}>{label}</span>
       {children}
     </label>
   );
@@ -84,13 +84,13 @@ export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; 
   if (!updateElement) return null;
   if (snap.selected.length !== 1) {
     return (
-      <div style={{ padding: "6px 10px", fontSize: 12, color: "#888" }}>
+      <div className="sp-panel sp-ui sp-inspector-note">
         属性面板：选中 1 个元素后可编辑几何 / 外观 / 扩展字段（多选对齐分布请用画布工具栏）
       </div>
     );
   }
   const el = snap.slide?.elements.find((e) => String(e.id) === snap.selected[0]);
-  if (!el) return <div style={{ padding: 6, fontSize: 12, color: "#888" }}>选中元素不在当前页</div>;
+  if (!el) return <div className="sp-panel sp-ui sp-inspector-note">选中元素不在当前页</div>;
 
   const patch = (p: Record<string, unknown>) => updateElement(String(el.id), p);
   const patchData = (p: Record<string, unknown>) => {
@@ -101,7 +101,7 @@ export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; 
   const data = (el.ppjsData ?? {}) as Record<string, unknown>;
 
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "4px 10px", borderTop: "1px solid #ddd", background: "#fafafa" }}>
+    <div className="sp-panel sp-glass sp-ui sp-inspector-panel">
       <strong style={{ fontSize: 12 }}>
         {ppjsType ? `扩展元素（${ppjsType}）` : `元素（${String(el.type)}）`} · {String(el.id)}
       </strong>
@@ -144,7 +144,7 @@ export function Inspector({ snap, updateElement, tick }: { snap: InspectorSnap; 
             <NumInput value={num((data.style as Record<string, unknown> | undefined)?.cellPad, 8)} onCommit={(v) => patchData({ style: { ...((data.style as Record<string, unknown>) ?? {}), cellPad: v } })} />
             <NumInput value={num((data.style as Record<string, unknown> | undefined)?.radius, 0)} onCommit={(v) => patchData({ style: { ...((data.style as Record<string, unknown>) ?? {}), radius: v } })} />
           </Row>
-          <span style={{ fontSize: 11, color: "#888" }}>单元格：画布上直接点击编辑（Tab / Enter 导航），列宽可拖拽</span>
+          <span style={{ fontSize: 11, color: "var(--sp-text-muted)" }}>单元格：画布上直接点击编辑（Tab / Enter 导航），列宽可拖拽</span>
         </>
       )}
 

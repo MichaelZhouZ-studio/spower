@@ -1,0 +1,348 @@
+/* ============================================================================
+ * spower host UI styles (v0.3.6) — all colors go through tokens.css.
+ *
+ * Bridge layer: vendor SlideKit CSS (node_modules/@local/slidekit/dist/
+ * slidekit.css) has hard-coded colors (its 5 --sk-* vars + literal #fff/
+ * #fafbfc/... in rules). The overrides at the bottom of this file map them
+ * onto --sp-* semantic tokens so dark mode and themes reach the embedded
+ * editor shell. The editing canvas / slides themselves keep document colors.
+ * ========================================================================== */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--sp-bg);
+  color: var(--sp-text);
+  font: 13px/1.45 system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* --- host app shell ------------------------------------------------------ */
+
+.sp-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: var(--sp-env-bg);
+  color: var(--sp-text);
+}
+
+/* host controls only (never leaks into the embedded .slidekit widgets) */
+.sp-ui button,
+.sp-ui select,
+.sp-ui input[type="text"],
+.sp-ui input[type="number"],
+.sp-ui input[type="time"] {
+  font: inherit;
+  color: var(--sp-text);
+  background: var(--sp-surface-2);
+  border: 1px solid var(--sp-border);
+  border-radius: 8px;
+  padding: 3px 9px;
+}
+
+.sp-ui button {
+  cursor: pointer;
+}
+
+.sp-ui button:hover:not(:disabled) {
+  background: var(--sp-surface-3);
+}
+
+.sp-ui button:focus-visible,
+.sp-ui select:focus-visible,
+.sp-ui input:focus-visible {
+  outline: 2px solid var(--sp-focus-ring);
+  outline-offset: 1px;
+}
+
+.sp-ui :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sp-ui input[type="checkbox"],
+.sp-ui input[type="radio"] {
+  accent-color: var(--sp-accent-solid);
+}
+
+.sp-topbar {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border: 1px solid var(--sp-border);
+  border-radius: 12px;
+  background: var(--sp-surface);
+}
+
+.sp-brand {
+  font-weight: 700;
+}
+
+.sp-status {
+  color: var(--sp-text-muted);
+  font-size: 12px;
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 46%;
+}
+
+.sp-version {
+  color: var(--sp-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+
+/* editing canvas: always a solid surface, never glass */
+.sp-editor {
+  flex: 1;
+  min-height: 420px;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--sp-border-subtle);
+  border-radius: 10px;
+  background: var(--sp-bg);
+}
+
+/* bottom panels (animation pane / inspector): solid by default */
+.sp-panel {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: 12px;
+}
+
+.sp-pane {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.sp-inspector-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.sp-inspector-note {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--sp-text-muted);
+}
+
+/* --- theme settings popover ---------------------------------------------- */
+
+.sp-theme-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.sp-theme-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 312px;
+  padding: 14px 16px;
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+.sp-theme-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sp-theme-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.sp-theme-row > .sp-theme-label {
+  width: 78px;
+  flex-shrink: 0;
+  color: var(--sp-text-muted);
+}
+
+.sp-theme-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.sp-theme-seg label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--sp-border);
+  border-radius: 8px;
+  background: var(--sp-surface-2);
+  cursor: pointer;
+}
+
+.sp-theme-seg label:has(input:checked) {
+  border-color: var(--sp-accent-solid);
+  background: var(--sp-selected);
+}
+
+.sp-theme-state {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--sp-border-subtle);
+  font-size: 12px;
+  color: var(--sp-text-muted);
+}
+
+.sp-theme-state strong {
+  color: var(--sp-text);
+  font-weight: 600;
+}
+
+.sp-theme-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+}
+
+/* ============================================================================
+ * SlideKit bridge — vendor hard-coded colors → semantic tokens.
+ * Applies to the embedded editor shell; document content (slides/elements)
+ * is intentionally untouched.
+ * ========================================================================== */
+
+.slidekit {
+  --sk-accent: var(--sp-accent-solid);
+  --sk-ink: var(--sp-text);
+  --sk-muted: var(--sp-text-muted);
+  --sk-border: var(--sp-border);
+  background: var(--sp-bg);
+  color: var(--sp-text);
+}
+
+.slidekit .sk-header {
+  background: var(--sp-surface);
+}
+
+.slidekit .sk-brand-symbol {
+  color: var(--sp-on-accent);
+}
+
+.slidekit .sk-button:hover:not(:disabled) {
+  background: var(--sp-surface-3);
+}
+
+.slidekit .sk-button.sk-primary {
+  background: var(--sp-accent-solid);
+  color: var(--sp-on-accent);
+}
+
+.slidekit .sk-menu[open] summary {
+  background: var(--sp-surface-3);
+}
+
+.slidekit .sk-menu-list {
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+}
+
+.slidekit .sk-thumbnails {
+  background: var(--sp-surface);
+}
+
+.slidekit .sk-count,
+.slidekit .sk-thumb-number,
+.slidekit .sk-thumb-name,
+.slidekit .sk-thumb-footer .sk-button,
+.slidekit .sk-panel-heading .sk-button,
+.slidekit .sk-field-label,
+.slidekit .sk-inspector-hint,
+.slidekit .sk-shortcuts,
+.slidekit kbd,
+.slidekit .sk-note,
+.slidekit .sk-status {
+  color: var(--sp-text-muted);
+}
+
+.slidekit .sk-thumb {
+  background: var(--sp-surface);
+  border-color: var(--sp-border);
+}
+
+.slidekit .sk-workspace {
+  background: var(--sp-bg);
+}
+
+.slidekit .sk-inspector {
+  background: var(--sp-surface);
+}
+
+.slidekit .sk-inspector-section {
+  border-bottom-color: var(--sp-border-subtle);
+}
+
+.slidekit .sk-inspector-section h3 {
+  color: var(--sp-text-muted);
+}
+
+.slidekit .sk-inspector-hint strong {
+  color: var(--sp-text);
+}
+
+.slidekit .sk-input {
+  background: var(--sp-surface-2);
+  border-color: var(--sp-border);
+  color: var(--sp-text);
+}
+
+.slidekit .sk-input:focus {
+  background: var(--sp-surface);
+}
+
+.slidekit .sk-color-control input[type="color"] {
+  border-color: var(--sp-border);
+  background: var(--sp-surface);
+}
+
+.slidekit .sk-zoom input[type="range"] {
+  background: var(--sp-border);
+}
+
+.slidekit .sk-toast {
+  background: var(--sp-gray-12);
+  color: var(--sp-gray-1);
+}
+
+.slidekit .sk-import-overlay {
+  background: color-mix(in srgb, var(--sp-bg) 80%, transparent);
+}
+
+.slidekit .sk-import-panel {
+  background: var(--sp-surface);
+  color: var(--sp-text);
+}

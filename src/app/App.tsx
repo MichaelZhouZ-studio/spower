@@ -13,6 +13,10 @@ import { AnimHistory, animCascadeElement, animStateFromDoc, mergeStepsIntoDoc } 
 import { PresentationEngine } from "../anim/engine";
 import { SlidekitPort } from "../anim/slidekitPort";
 import { PresentController } from "./presentController";
+import { getThemeStore, type ThemeStore } from "../theme/themeStore";
+import { ThemePanel } from "../theme/ThemePanel";
+
+const APP_VERSION = "0.3.6";
 
 type EditorHandle = {
   element: HTMLElement;
@@ -61,6 +65,16 @@ function downloadPpjs(doc: PpjsDoc, filename: string): string | null {
 
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const themeStoreRef = useRef<ThemeStore | null>(null);
+  if (!themeStoreRef.current) themeStoreRef.current = getThemeStore();
+  const [themeOpen, setThemeOpen] = useState(false);
+  // Theme hangs off data-sp-* attributes on <html> (CSS variables only).
+  // Switching it never touches the deck and never rebuilds the editor.
+  useEffect(() => {
+    const store = themeStoreRef.current!;
+    store.start();
+    return () => store.stop();
+  }, []);
   const editorRef = useRef<EditorHandle | null>(null);
   const lastDeckRef = useRef<SlideKitDeck | null>(null);
   const assetsRef = useRef<Record<string, string>>({});
@@ -408,9 +422,9 @@ export function App() {
   }, [deckToMergedDoc]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", gap: 6, padding: 8, boxSizing: "border-box" }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <strong>SPower · .ppjs 编辑器</strong>
+    <div className="sp-app">
+      <header className="sp-topbar sp-ui sp-glass">
+        <strong className="sp-brand">SPower · .ppjs 编辑器</strong>
         <button onClick={onNew}>新建</button>
         <select value={ratio} onChange={(e) => onSwitchRatio(e.target.value as Ratio)}>
           <option value="16:9">16:9（4K 基准 3840×2160）</option>
@@ -427,9 +441,23 @@ export function App() {
         <button onClick={onSave}>保存 .ppjs</button>
         <button onClick={onReopen}>重开</button>
         <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
-        <span style={{ color: "#666", fontSize: 13 }}>{status}</span>
-      </div>
-      <div ref={containerRef} style={{ flex: 1, minHeight: 420, width: "100%" }} />
+        <span className="sp-status" title={status}>{status}</span>
+        <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
+        <span className="sp-theme-anchor">
+          <button
+            className="sp-theme-btn"
+            onClick={() => setThemeOpen((o) => !o)}
+            aria-haspopup="dialog"
+            aria-expanded={themeOpen}
+            aria-label="外观设置"
+            title="外观：皮肤 / 浅深模式"
+          >
+            ◐ 外观
+          </button>
+          {themeOpen && <ThemePanel store={themeStoreRef.current} onClose={() => setThemeOpen(false)} />}
+        </span>
+      </header>
+      <div ref={containerRef} className="sp-editor" />
       <AnimationPane
         slide={snapRef.current.slide as never}
         steps={animHistRef.current.getSteps(currentSlideIdRef.current)}

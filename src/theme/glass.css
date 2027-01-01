@@ -1,0 +1,80 @@
+/* ============================================================================
+ * spower glass material recipe (v0.3.6) — only for floating layers.
+ *
+ * Applies ONLY under `data-sp-skin="glass"`. Scope is deliberately narrow
+ * (Fluent Materials boundary: Acrylic for transient light-dismiss surfaces,
+ * Mica is the opaque window base — the editing canvas itself never turns
+ * translucent, saving CPU and keeping colors of slides authoritative):
+ *   - top toolbar (.sp-topbar)
+ *   - panels (.sp-panel: inspector / animation pane)
+ *   - menus & popovers (.sp-theme-popover)
+ *   - toasts (.sk-toast)
+ *
+ * Quantities (from the brief): blur 20–24px + saturate 160–180%, radius
+ * 20–28px, top-light/bottom-dark gradient rim (border-box gradient), inset
+ * top highlight; at most two glass layers; third nested glass falls back to
+ * solid; blur radius is never transitioned/animated.
+ * ========================================================================== */
+
+[data-sp-skin="glass"] .sp-glass {
+  background:
+    linear-gradient(var(--sp-glass-bg), var(--sp-glass-bg)) padding-box,
+    linear-gradient(180deg, var(--sp-glass-rim-top), var(--sp-glass-rim-bottom)) border-box;
+  border: 1px solid transparent;
+  border-radius: var(--sp-glass-radius);
+  -webkit-backdrop-filter: blur(var(--sp-glass-blur)) saturate(var(--sp-glass-saturate));
+  backdrop-filter: blur(var(--sp-glass-blur)) saturate(var(--sp-glass-saturate));
+  box-shadow:
+    inset 0 1px 0 var(--sp-glass-highlight),
+    0 -1px 0 rgba(0, 0, 0, 0.03),
+    var(--sp-glass-shadow);
+  /* NOTE: no transition/animation on backdrop-filter — animating the blur
+     radius forces a full repaint of the backdrop every frame. */
+}
+
+/* At most two glass layers; a third nested glass layer degrades to solid. */
+[data-sp-skin="glass"] .sp-glass .sp-glass .sp-glass {
+  background: var(--sp-glass-solid);
+  border-color: var(--sp-glass-solid-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* --- solid fallback: same hue, no blur, no translucency ------------------- */
+
+/* Manual accessibility switch ("实色面板") set by the theme store */
+html[data-sp-solid="1"] [data-sp-skin="glass"] .sp-glass,
+html[data-sp-solid="1"] .sp-glass,
+/* Low-power / low-spec device detected at startup */
+html[data-sp-lowpower="1"] .sp-glass {
+  background: var(--sp-glass-solid);
+  border-color: var(--sp-glass-solid-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* OS "reduce transparency" preference → same-tone solid fallback */
+@media (prefers-reduced-transparency: reduce) {
+  [data-sp-skin="glass"] .sp-glass,
+  .sp-glass {
+    background: var(--sp-glass-solid);
+    border-color: var(--sp-glass-solid-border);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+/* Windows High Contrast / forced colors → system colors, no material */
+@media (forced-colors: active) {
+  .sp-glass {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    color: CanvasText;
+  }
+}
