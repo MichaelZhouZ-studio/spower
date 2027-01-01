@@ -34,6 +34,27 @@ export interface FileSaveResult {
   path: string;
 }
 
+export type UpdateState =
+  | "idle"
+  | "checking"
+  | "up-to-date"
+  | "available"
+  | "downloading"
+  | "ready-to-restart"
+  | "error";
+
+export interface UpdateInfo {
+  version: string;
+  date?: string;
+  body?: string;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  chunkLength?: number;
+  contentLength?: number;
+}
+
 export interface ShellPort {
   getCapabilities(): Promise<ShellCapabilities>;
 
@@ -59,6 +80,11 @@ export interface ShellPort {
   readFontB64(path: string): Promise<string>;
   pickFontFile(): Promise<string | null>;
   importFont(path: string): Promise<EmbeddedFont>;
+
+  // Updater (desktop channel; no-op / null on plain Web)
+  checkUpdate(): Promise<UpdateInfo | null>;
+  installUpdate(onProgress?: (p: UpdateProgress) => void): Promise<void>;
+  relaunch(): Promise<void>;
 }
 
 export const WEB_CAPABILITIES: ShellCapabilities = {
@@ -94,4 +120,7 @@ export const webShellPort: ShellPort = {
   async readFontB64() { throw new Error("font embedding requires desktop shell"); },
   async pickFontFile() { return null; },
   async importFont() { throw new Error("font embedding requires desktop shell"); },
+  async checkUpdate() { return null; },
+  async installUpdate() {},
+  async relaunch() {},
 };

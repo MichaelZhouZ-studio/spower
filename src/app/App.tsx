@@ -17,6 +17,7 @@ import { SlidekitPort } from "../anim/slidekitPort";
 import { PresentController } from "./presentController";
 import { getThemeStore, type ThemeStore } from "../theme/themeStore";
 import { ThemePanel } from "../theme/ThemePanel";
+import { UpdateBadge } from "./UpdateBadge";
 import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
   type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
@@ -703,7 +704,7 @@ export function App() {
         <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
         <span className="sp-status" title={status}>{status}</span>
         <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
-        {/* v0.5.0 Step 3: update badge will mount next to the version. */}
+        {caps.desktop && <UpdateBadge caps={caps} port={shellRef.current} onStatus={setStatus} />}
         <span className="sp-theme-anchor" ref={themeAnchorRef}>
           <button
             className="sp-theme-btn"

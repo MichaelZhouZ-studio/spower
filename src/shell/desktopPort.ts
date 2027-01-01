@@ -1,5 +1,6 @@
 // Desktop-only adapter. Loaded via dynamic import only when Tauri IPC is present,
 // so a plain browser dev server / .ppjs.html build never executes Tauri modules.
+import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import type {
   EmbeddedFont,
   FileSaveResult,
@@ -7,11 +8,15 @@ import type {
   RecentEntry,
   ShellCapabilities,
   ShellPort,
+  UpdateInfo,
+  UpdateProgress,
 } from "./port";
 
 const PPJS_FILTER = [{ name: "SPower .ppjs", extensions: ["ppjs"] }];
 
 export function createDesktopPort(): ShellPort {
+  // Held on the port instance (component-level useRef equivalent) to avoid stale closures.
+  let activeUpdate: Update | null = null;
   return {
     async getCapabilities(): Promise<ShellCapabilities> {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -106,6 +111,34 @@ export function createDesktopPort(): ShellPort {
       const b64 = await invoke<string>("spower_read_font_b64", { path });
       const family = path.split(/[\\/]/).pop()!.replace(/\.(ttf|otf|ttc)$/i, "");
       return invoke<EmbeddedFont>("spower_save_embedded_font", { family, b64 });
+    },
+    async checkUpdate(): Promise<UpdateInfo | null> {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      // Static manifest GET only: no headers, no identifiers, no document/user info.
+      const update = await check();
+      activeUpdate = update;
+      return update ? { version: update.version, date: update.date, body: update.body } : null;
+    },
+    async installUpdate(onProgress?: (p: UpdateProgress) => void): Promise<void> {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const update = activeUpdate ?? await check();
+      if (!update) return;
+      activeUpdate = update;
+      let downloaded = 0;
+      let contentLength: number | undefined;
+      await update.downloadAndInstall((event: DownloadEvent) => {
+        if (event.event === "Started") {
+          contentLength = event.data.contentLength;
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength; // only chunkLength accumulates
+          onProgress?.({ downloaded, chunkLength: event.data.chunkLength, contentLength });
+        }
+      });
+      activeUpdate = null;
+    },
+    async relaunch(): Promise<void> {
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
     },
   };
 }
