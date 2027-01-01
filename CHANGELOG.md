@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] - 2027-01-01
+
+文档 + 基准轮，**无功能变更、无 schema 变更、无新依赖**。
+
+### Added
+- `docs/COVERAGE.md` 覆盖率台账四区（机器可读 Markdown 表）：区 1 功能覆盖 66 项（Univer Slides 官方对照表逐项，基本 41 / 高级 19 / 不做 6，逐项双列：编辑器验证 + PPTX 往返状态）、区 2 保真探针 99 条（Casual Slides FIDELITY_TRACKER.md 当前 main 全量编号，carried 36 / approximated 9 / dropped 54）、区 3 已知偏差与口径（v0.3.0 六条偏差 + 双源核查项 C1）、区 4 特色六场景验收（A1–A3 / B1–B3）
+- 覆盖率现状快照（v0.3.5 逐项数出）：基本 11/41（26.8%）、高级 2/19（10.5%）、不做 6；差距清单按 v0.7.0 基本冲刺 / v0.8.0 高级冲刺分组
+- `scripts/bench.mjs` 四项基准（纯 Node 入口、零新依赖、`node scripts/bench.mjs` 可跑）：打开/解析（100 页 500 元素合成 deck）、改一处并保存、导出 PDF（settled frame）、同一 t 求帧确定性；产物 `docs/reports/bench.json`
+- README「两个特色的一句话」（A/B 通俗版 + 对外话术 + 原文吐槽对照表）与「性能（结构性开销）」说明
+
+### Changed
+- README 已知 warning 复核：远端默认分支仍指向 `refs/heads/v0.2.0`（本环境无法修改），push 继续用显式 ref 消歧
+- 提示词归档 `docs/prompts/v0.3.5.md`
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
