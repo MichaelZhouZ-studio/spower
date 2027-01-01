@@ -23,6 +23,7 @@ import {
 import { EFFECTS } from "./anim/effects";
 import { isLegalEasing } from "./anim/easings";
 import { isTokenRef, tokenMissing } from "./anim/conditions";
+import { validateFeatureDoc } from "./validateFeatures";
 
 export type Severity = "error" | "warning";
 
@@ -32,7 +33,7 @@ export interface Issue {
   message: string;
 }
 
-const TEXT_TAGS_ALLOWED = new Set(["b", "i", "u", "s", "code", "br", "span"]);
+const TEXT_TAGS_ALLOWED = new Set(["b", "i", "u", "s", "code", "br", "span", "a"]);
 const ACTION_TYPES = new Set(["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"]);
 const TRIGGER_TYPES = new Set(["onClick", "withPrevious", "afterPrevious"]);
 
@@ -160,6 +161,9 @@ export function validateDoc(doc: unknown): Issue[] {
   (d.slides as unknown[]).forEach((s, i) => {
     validateSlide(s, `slides[${i}]`, { err, warn }, slideIds, d);
   });
+
+  // v0.7.0 additive fields (optional; precise paths; unknown fields still tolerated)
+  validateFeatureDoc(d, err);
 
   return issues;
 }
@@ -508,6 +512,11 @@ function validateTextHtml(html: string, path: string, err: Sink["err"]): void { 
     }
     if (tag === "br") {
       if (attrs && attrs !== "/") err(path, "<br> must not carry attributes");
+      continue;
+    }
+    if (tag === "a") {
+      const linkRe = /^\s*(?:data-slide-id\s*=\s*"[^"]+"\s*)?(?:href\s*=\s*"#[^"]*"\s*)?\/?\s*$/i;
+      if (!linkRe.test(attrs)) err(path, '<a> may only carry data-slide-id="..." and href="#..." attributes');
       continue;
     }
     if (attrs) {

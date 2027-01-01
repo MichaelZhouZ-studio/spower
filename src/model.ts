@@ -56,7 +56,7 @@ export interface ElementLink {
 
 export interface ElementBase {
   id: string;
-  type: "text" | "image" | "shape" | "table" | "chart" | "media" | "svg";
+  type: "text" | "image" | "shape" | "table" | "chart" | "media" | "svg" | "connector" | "group";
   x: number;
   y: number;
   w: number;
@@ -65,6 +65,10 @@ export interface ElementBase {
   opacity?: number;
   radius?: number;
   link?: ElementLink;
+  /** v0.7.0: element name for the selection panel. */
+  name?: string;
+  /** v0.7.0: hide element from selection panel without deleting it. */
+  hidden?: boolean;
   [key: string]: unknown;
 }
 
@@ -162,6 +166,19 @@ export interface SvgElement extends ElementBase {
   css?: string;
 }
 
+/** v0.7.0 additive element types (hosted via Path B, never a second truth source). */
+export interface ConnectorElement extends ElementBase {
+  type: "connector";
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  arrow?: "none" | "end" | "both";
+  color?: string;
+  strokeWidth?: number;
+}
+export interface GroupElement extends ElementBase {
+  type: "group";
+  elements: PpjsElement[];
+}
 export type PpjsElement =
   | TextElement
   | ImageElement
@@ -169,7 +186,9 @@ export type PpjsElement =
   | TableElement
   | ChartElement
   | MediaElement
-  | SvgElement;
+  | SvgElement
+  | ConnectorElement
+  | GroupElement;
 
 export interface Transition {
   type: string;
@@ -278,6 +297,12 @@ export interface Slide {
   transition?: Transition;
   elements: PpjsElement[];
   steps?: Step[];
+  /** v0.7.0 additive: hidden / skipped in presentation, layout binding, timing & background. */
+  hidden?: boolean;
+  layoutId?: string;
+  backgroundImage?: { src: string; fit?: "cover" | "contain" | "fill"; opacity?: number };
+  backgroundGradient?: { stops: Array<{ at: number; color: string }>; angle?: number; type?: "linear" | "radial" };
+  advance?: { afterMs?: number; onClick?: boolean };
   [key: string]: unknown;
 }
 
@@ -297,6 +322,16 @@ export interface PpjsDoc {
   motionFacts?: Record<string, boolean | number | string>;
   /** Seed for seeded condition evaluation (default 1; motionary discipline). */
   motionSeed?: number;
+  /** v0.7.0 additive: masters/layouts, footer, playback and section grouping. */
+  masters?: Array<{
+    id: string;
+    name: string;
+    background?: string;
+    theme?: Partial<Theme>;
+    layouts: Array<{ id: string; name: string; elements?: Array<Record<string, unknown>>; background?: string }>;
+  }>;
+  footer?: { date?: string; showDate?: boolean; showNumber?: boolean; text?: string };
+  playback?: { loop?: boolean; autoAdvanceMs?: number };
   slides: Slide[];
   [key: string]: unknown;
 }
@@ -787,7 +822,7 @@ function applyDefaults(obj: Record<string, unknown>): void {
   }
 }
 
-export const ELEMENT_TYPES: readonly string[] = ["text", "image", "shape", "table", "chart", "media", "svg"];
+export const ELEMENT_TYPES: readonly string[] = ["text", "image", "shape", "table", "chart", "media", "svg", "connector", "group"];
 
 export function isActionType(t: string): boolean {
   return ["fadeIn", "fadeOut", "move", "wait", "parallel", "sequence"].includes(t);
