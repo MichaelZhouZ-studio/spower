@@ -23,6 +23,7 @@ import { Backstage } from "./Backstage";
 import { hasSkLabel, hasSkMenu, clickSkLabel, clickSkMenu, readSkZoom, setSkZoom, fitSkZoom } from "./skCommands";
 import { fingerprintDeck, makeCompoundTx, runCompoundUndo, runCompoundRedo,
   type CompoundTx } from "./undoGroup";
+import { isEmbeddedHtmlMode, readEmbeddedDoc, saveEmbeddedHtml } from "./embeddedDoc";
 import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
   type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
@@ -272,7 +273,19 @@ export function App() {
 
   useEffect(() => {
     if (!containerRef.current || editorRef.current) return;
-    const starter = createStarterDeck("未命名演示文稿");
+    let starter = createStarterDeck("未命名演示文稿");
+    let embedded = false;
+    if (isEmbeddedHtmlMode()) {
+      try {
+        const loaded = readEmbeddedDoc();
+        if (loaded) {
+          starter = loaded;
+          embedded = true;
+        }
+      } catch (e) {
+        setStatus(`内嵌文档读取失败：${(e as Error).message}`);
+      }
+    }
     const { value: deck, warnings } = toSlideKit(starter);
     if (warnings.length > 0) console.warn("starter deck adapter warnings:", warnings);
     const editor = (createEditor as unknown as (c: HTMLElement, o?: unknown) => EditorHandle)(containerRef.current, {
@@ -367,7 +380,18 @@ export function App() {
     };
     containerRef.current.addEventListener("dblclick", onDblClickCapture, true);
 
-    setStatus("就绪（新建空白文档）");
+    if (embedded) {
+      docMotionRef.current = {
+        tokens: starter.motionTokens, facts: starter.motionFacts, seed: starter.motionSeed,
+      };
+      animHistRef.current.reset(animStateFromDoc(starter));
+      setRatio(starter.ratio);
+      syncAnimSurfaceRefs(starter, deck);
+      queueMicrotask(() => registerPromptsFromDeck());
+      setStatus(`已打开单文件分发态（${starter.slides.length} 页，${deck.width}×${deck.height}）`);
+    } else {
+      setStatus("就绪（新建空白文档）");
+    }
     return () => {
       containerRef.current?.removeEventListener("dblclick", onDblClickCapture, true);
       off.forEach((fn) => fn());
@@ -577,6 +601,14 @@ export function App() {
       return false;
     }
     if (!capsRef.current.desktop) {
+      if (isEmbeddedHtmlMode()) {
+        const name = `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs.html`;
+        const err = await saveEmbeddedHtml(canonical, name);
+        if (err) { setStatus(err); return false; }
+        dirtyRef.current = false;
+        setStatus("已保存 .ppjs.html（仅替换文档块，外壳字节不变）");
+        return true;
+      }
       const err = downloadPpjs(doc, path);
       setStatus(err ?? `已保存 .ppjs（校验通过，canonical 序列化）`);
       return err === null;
@@ -618,6 +650,13 @@ export function App() {
     }
     const doc = deckToMergedDoc();
     if (!doc) return setStatus("没有可保存的文档");
+    if (isEmbeddedHtmlMode()) {
+      const name = `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs.html`;
+      void saveEmbeddedHtml(serializeCanon(doc), name).then((err) => {
+        setStatus(err ?? "已保存 .ppjs.html（仅替换文档块，外壳字节不变）");
+      });
+      return;
+    }
     const err = downloadPpjs(doc, `${(doc.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`);
     setStatus(err ?? "已保存 .ppjs（校验通过，canonical 序列化）");
   };
@@ -854,16 +893,21 @@ export function App() {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       const mod = ev.ctrlKey || ev.metaKey;
       const k = ev.key.toLowerCase();
+      const appShortcut = mod && ["n", "o", "s", "z", "y", "m"].includes(k);
+      // App-level capture shortcuts work even when a Tiptap contenteditable has focus;
+      // plain typing keys inside inputs/editors still belong to the text editor.
+      if (!appShortcut && t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (mod && k === "n") { ev.preventDefault(); onNew(); }
       else if (mod && k === "o") { ev.preventDefault(); onOpen(); }
       else if (mod && ev.shiftKey && k === "s") { ev.preventDefault(); onSaveAs(); }
-      else if (mod && k === "s") { ev.preventDefault(); onSave(); }
-      else if (mod && k === "z") { ev.preventDefault(); onUndo(); }
-      else if (mod && k === "y") { ev.preventDefault(); onRedo(); }
-      else if (mod && k === "m") { ev.preventDefault(); onNewSlide(); }
+      else if (mod && k === "s") { ev.preventDefault(); ev.stopPropagation(); onSave(); }
+      // v0.6.0: own Ctrl+Z/Y in capture phase so SlideKit's root-level
+      // handler cannot bypass the compound new-slide transaction.
+      else if (mod && k === "z") { ev.preventDefault(); ev.stopPropagation(); onUndo(); }
+      else if (mod && k === "y") { ev.preventDefault(); ev.stopPropagation(); onRedo(); }
+      else if (mod && k === "m") { ev.preventDefault(); ev.stopPropagation(); onNewSlide(); }
       else if (ev.key === "F5") { ev.preventDefault(); void onPresent(); }
       else if (ev.key === "Escape") {
         if (backstageOpen) setBackstageOpen(false);
@@ -871,8 +915,8 @@ export function App() {
         if (ctxMenu) setCtxMenu(null);
       }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   });
 
   // Dismiss context menu on outside click.

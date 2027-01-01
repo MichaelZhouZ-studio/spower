@@ -7,6 +7,10 @@ import "../theme/tokens.css";
 import "../theme/app.css";
 import "../theme/glass.css";
 import { getShellPort, type ShellPort } from "../shell";
+import { capturePristine } from "./embeddedDoc";
+
+// v0.6.0 Step 1: snapshot the fixed shell BEFORE React/SlideKit mutate the DOM.
+capturePristine();
 
 declare global {
   interface Window {
