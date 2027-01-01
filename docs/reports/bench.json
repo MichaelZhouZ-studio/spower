@@ -1,0 +1,117 @@
+{
+  "name": "spower bench (v0.3.5)",
+  "env": {
+    "node": "v22.23.4",
+    "platform": "win32 10.0.26300 (x64)",
+    "cpu": "AMD Ryzen 9 8945HX with Radeon Graphics        ",
+    "cpuCount": 32,
+    "date": "2027-01-01T03:56:02.628Z",
+    "playwright": "playwright-core channel msedge (local Edge, no browser download)"
+  },
+  "invoke": "node scripts/bench.mjs",
+  "scenarioMap": {
+    "bench1": "common base (both A and B rely on open/parse)",
+    "bench2": "A1 / A3 (edit one field -> one diff, no regeneration)",
+    "bench3": "B1 / B3 (export PDF always settled frame, no playback/screenshot loop)",
+    "bench4": "B2 (same t twice -> same result)"
+  },
+  "bench1_openParse": {
+    "status": "ok",
+    "metric": "node: read file -> JSON.parse -> normalize (parseCanon) + validateDoc, synchronous (single-threaded main-thread block proxy)",
+    "fileBytes": 228734,
+    "pages": 100,
+    "elements": 500,
+    "errors": 0,
+    "warnings": 0,
+    "medianMs": 2.83,
+    "runsMs": [
+      2.6,
+      3.33,
+      3.31,
+      2.26,
+      2.83
+    ],
+    "note": "网页面首屏可交互另在浏览器侧实测（browserFirstScreen）。对照口径：OOXML 需解 ZIP + 解析 2493 行级复杂度的部件树（Casual Slides pptx-import.ts）。",
+    "browserFirstScreen": {
+      "status": "ok",
+      "metric": "browser: click 打开 .ppjs -> file chosen -> status shows 已打开（编辑器完成载入）；longtask 合计 = 该窗口内主线程阻塞",
+      "interactiveAfterFileChosenMs": 214.88,
+      "longTaskCount": 0,
+      "longTasksSumMs": 0,
+      "longTasksMs": [],
+      "browser": "msedge headless (playwright-core, channel msedge)"
+    }
+  },
+  "bench2_editSave": {
+    "status": "ok",
+    "metric": "node: read -> parseCanon -> set slides[2].elements[1].fontSize 84->86 -> serializeCanon -> write file",
+    "scenario": "A1 / A3",
+    "medianMs": 8.57,
+    "runsMs": [
+      16.25,
+      12.87,
+      8.57,
+      7.81,
+      5.27
+    ],
+    "writeBytes": 228734,
+    "sourceFileBytes": 228734,
+    "changedPaths": [
+      "slides[2].elements[1].fontSize"
+    ],
+    "diffOpCount": 1,
+    "diffOps": [
+      {
+        "op": "change",
+        "path": "slides[2].elements[1].fontSize",
+        "before": 84,
+        "after": 86
+      }
+    ],
+    "outputs": {
+      "edited": "tests/out/bench/synth-100p-edited.ppjs"
+    },
+    "note": "对照口径：OOXML 改一个字段要整包重序列化 ZIP（多个 XML 部件）；.ppjs 是明文单文件，写盘字节数就是文件大小。"
+  },
+  "bench3_exportPdf": {
+    "status": "ok",
+    "metric": "node + local Edge: renderExportHtml(doc) static HTML -> page.pdf; measure ms + check animation scripts",
+    "scenario": "B1 / B3",
+    "pages": 100,
+    "pdfMs": 133.65,
+    "pdfBytes": 351876,
+    "exportHtmlBytes": 183438,
+    "exportHtmlScriptTags": 0,
+    "exportHtmlKeyframes": 0,
+    "animationTriggered": false,
+    "waitedForAnimation": false,
+    "settleWaitMs": 400,
+    "basis": "导出用 src/export/staticSlide.ts 的 settled-frame 静态 HTML（无 <script>、无 @keyframes、不加载 src/anim 引擎）-> 结构性不可能触发动画播放或等待",
+    "outputs": {
+      "html": "tests/out/bench/export.html",
+      "pdf": "tests/out/bench/export.pdf"
+    }
+  },
+  "bench4_seekDeterminism": {
+    "status": "ok",
+    "metric": "frame-values (engine + MemoryPort + ManualDriver deterministic clock)",
+    "scenario": "B2",
+    "fixture": "tests/fixtures/anim-basic.ppjs",
+    "slideIndex": 0,
+    "atMs": 250,
+    "deterministic": true,
+    "pathIndependent": true,
+    "pixelCompared": false,
+    "pixelNote": "引擎当前（v0.3.0）没有任意 seek(t) 公共 API（v0.4.0 计划），像素级比对未做；帧 -> inline style 是确定性纯函数，帧值逐字节一致即同一视觉状态。",
+    "frameDigestSha256": "8247382c5aa5d784e28ddf67ccf8fae89db53b143027254e1723249e0a227ebd",
+    "titleFrame": {
+      "dx": 0,
+      "dy": 0,
+      "scale": 1,
+      "rotateDelta": 0,
+      "opacity": 0.6597222222222222,
+      "hidden": false,
+      "clip": null
+    }
+  }
+}

@@ -88,6 +88,11 @@ npx tsx src/cli/spctl.ts diff <a.ppjs> <b.ppjs>
 
 技术栈：Vite + React + TypeScript，Node 22.13+ 或 24+。
 
+## 性能（结构性开销）
+
+- 结构性开销更少：`.ppjs` 是明文单文件——打开 = 读一个 JSON；改一处 = 改一行写回同一文件；导出 / 缩略图 / 打印永远读文档终态（settled frame），不播动画、不逐帧截图。对照 OOXML（PPTX）是 ZIP 封装的多 XML 部件集合：打开要解包解析，改一处要整包重序列化。
+- 实测数据：`node scripts/bench.mjs` → [docs/reports/bench.json](docs/reports/bench.json)（v0.3.5 报告内附解读）。
+
 ## 总验收（v1 完整目标，当前轮不要求通过）
 
 > 给模型 `agents.md` + 一份 `.ppjs`，要求「把第 3 页副标题的入场从 600ms 改到 300ms，且只改这一页」。
