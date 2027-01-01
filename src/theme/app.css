@@ -785,3 +785,35 @@ body {
   box-shadow: 0 12px 32px color-mix(in srgb, var(--sp-gray-12) 26%, transparent);
   font-size: 12px;
 }
+
+/* v0.7.0 view guides (view-only overlay, never written into .ppjs) */
+html[data-sp-grid="true"] .sk-world .sk-slide {
+  background-image:
+    linear-gradient(to right, rgba(237, 125, 49, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(237, 125, 49, 0.14) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+html[data-sp-guides="true"] .sk-world .sk-slide::before,
+html[data-sp-guides="true"] .sk-world .sk-slide::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 9998;
+}
+html[data-sp-guides="true"] .sk-world .sk-slide::before {
+  left: 50%; top: 0; bottom: 0; width: 1px;
+  background: rgba(126, 168, 216, 0.7);
+}
+html[data-sp-guides="true"] .sk-world .sk-slide::after {
+  top: 50%; left: 0; right: 0; height: 1px;
+  background: rgba(126, 168, 216, 0.7);
+}
+html[data-sp-ruler="true"] .sp-editor::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0; height: 18px;
+  pointer-events: none;
+  z-index: 40;
+  background: repeating-linear-gradient(to right, rgba(140, 199, 181, 0.55) 0 1px, transparent 1px 40px);
+}
+.sp-basic-panel details > div { flex-wrap: wrap; }

@@ -10,6 +10,8 @@ import { serializeCanon, parseCanon } from "../canon";
 import { rescalePpjs, toSlideKit, fromSlideKit, type SlideKitDeck } from "../adapter/slidekitAdapter";
 import { syncSurfaces, type SurfaceHooks } from "./surfaces";
 import { Inspector } from "./Inspector";
+import { BasicFeaturesPanel } from "./BasicFeaturesPanel";
+import type { DeckApi } from "./basicCommands";
 import { AnimationPane } from "./AnimationPane";
 import { AnimHistory, animCascadeElement, animStateFromDoc, mergeStepsIntoDoc } from "./animStore";
 import { PresentationEngine } from "../anim/engine";
@@ -866,6 +868,24 @@ export function App() {
       () => setStatus("复制失败，请手动选择命令"),
     );
   };
+  const deckApiRef = useRef<DeckApi | null>(null);
+  if (!deckApiRef.current) {
+    deckApiRef.current = {
+      getDocument: () => editorRef.current!.getDocument(),
+      setDocument: (d) => editorRef.current!.setDocument(d),
+      updateSlide: (id, p) => editorRef.current!.updateSlide(id, p),
+      updateElement: (id, p) => editorRef.current!.updateElement(id, p),
+      addElement: (t, p) => editorRef.current!.addElement(t, p),
+    };
+  }
+  const openBasic = (section: string) => {
+    setTaskTab("basic");
+    setTaskOpen(true);
+    requestAnimationFrame(() => {
+      const d = document.querySelector<HTMLDetailsElement>(`details[data-sp-v070="${section}"]`);
+      if (d) { d.open = true; d.scrollIntoView?.({ block: "nearest" }); }
+    });
+  };
   const ribbonCtx: RibbonCtx = {
     onNew, onOpen, onSave, onPresent,
     onUndo: () => onUndo(),
@@ -878,6 +898,7 @@ export function App() {
     onRatio: onSwitchRatio,
     onBackstage: () => setBackstageOpen(true),
     onOpenTask: (tab) => { setTaskTab(tab); setTaskOpen(true); },
+    onBasic: openBasic,
     onPreviewAnim: () => onPreview(0),
     onFit,
     onTheme: () => setThemeOpen(true),
@@ -1044,6 +1065,7 @@ export function App() {
             <div className="sp-taskpane-tabs" role="tablist">
               <button type="button" role="tab" aria-selected={taskTab === "props"} className={taskTab === "props" ? "sp-active" : ""} onClick={() => setTaskTab("props")}>属性</button>
               <button type="button" role="tab" aria-selected={taskTab === "anim"} className={taskTab === "anim" ? "sp-active" : ""} onClick={() => setTaskTab("anim")}>动画</button>
+              <button type="button" role="tab" aria-selected={taskTab === "basic"} className={taskTab === "basic" ? "sp-active" : ""} onClick={() => setTaskTab("basic")}>基本功能</button>
               <button type="button" className="sp-taskpane-close" onClick={() => setTaskOpen(false)} title="关闭任务窗格">✕</button>
             </div>
             <div className="sp-taskpane-body">
@@ -1072,6 +1094,21 @@ export function App() {
                     setUiTick((t) => t + 1);
                   }}
                 />
+              </div>
+              <div hidden={taskTab !== "basic"}>
+                {taskTab === "basic" && deckApiRef.current && (() => {
+                  const merged = deckToMergedDoc() ?? createStarterDeck("未命名演示文稿");
+                  return (
+                    <BasicFeaturesPanel
+                      api={deckApiRef.current}
+                      doc={merged}
+                      currentSlideId={currentSlideIdRef.current}
+                      selectedDeckIds={snapRef.current.selected}
+                      onStatus={setStatus}
+                      onRefresh={() => setUiTick((t) => t + 1)}
+                    />
+                  );
+                })()}
               </div>
             </div>
           </aside>

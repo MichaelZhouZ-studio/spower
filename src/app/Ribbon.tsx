@@ -5,7 +5,7 @@
  */
 import type { Ratio } from "../model";
 
-export type TaskTab = "props" | "anim";
+export type TaskTab = "props" | "anim" | "basic";
 
 export interface RibbonCtx {
   onNew: () => void;
@@ -22,6 +22,8 @@ export interface RibbonCtx {
   onRatio: (ratio: Ratio) => void;
   onBackstage: () => void;
   onOpenTask: (tab: TaskTab) => void;
+  /** v0.7.0: open the basic-features pane at a specific group. */
+  onBasic: (section: string) => void;
   onPreviewAnim: () => void;
   onFit: () => boolean;
   onTheme: () => void;
@@ -112,6 +114,14 @@ export function buildRibbonTab(id: string, ctx: RibbonCtx): RibbonTab {
             ],
           },
           {
+            name: "编辑",
+            commands: [
+              cmd({ id: "format-painter", label: "格式刷", title: "复制文字与对象样式（v0.7.0）", run: () => ctx.onBasic("format") }),
+              cmd({ id: "find-replace", label: "查找替换", title: "跨页查找与替换文本（v0.7.0）", run: () => ctx.onBasic("find") }),
+              cmd({ id: "spellcheck", label: "拼写检查", title: "本地英文拼写检查与建议（v0.7.0）", run: () => ctx.onBasic("spell") }),
+            ],
+          },
+          {
             name: "排列",
             commands: [
               ...([
@@ -154,13 +164,13 @@ export function buildRibbonTab(id: string, ctx: RibbonCtx): RibbonTab {
             })),
           },
           {
-            name: "尚未实现",
+            name: "链接与媒体",
             commands: [
+              cmd({ id: "insert-media", label: "音视频", title: "插入音频/视频 data URI（v0.7.0）", run: () => ctx.onBasic("link") }),
+              cmd({ id: "insert-link", label: "超链接", title: "设置元素跳转目标页（v0.7.0）", run: () => ctx.onBasic("link") }),
               cmd({ id: "insert-table", label: "表格", title: `${NYI}：表格插入入口（已有数据模型与 Inspector 编辑）`, disabled: true, run: () => {} }),
               cmd({ id: "insert-chart", label: "图表", title: `${NYI}：图表插入入口（已有数据模型与 Inspector 编辑）`, disabled: true, run: () => {} }),
               cmd({ id: "insert-svg", label: "SVG", title: `${NYI}：SVG 插入入口`, disabled: true, run: () => {} }),
-              cmd({ id: "insert-media", label: "音视频", title: `${NYI}：媒体插入入口`, disabled: true, run: () => {} }),
-              cmd({ id: "insert-link", label: "超链接", title: `${NYI}：超链接编辑 UI`, disabled: true, run: () => {} }),
             ],
           },
         ],
@@ -181,8 +191,8 @@ export function buildRibbonTab(id: string, ctx: RibbonCtx): RibbonTab {
           {
             name: "幻灯片主题",
             commands: [
-              cmd({ id: "slide-theme", label: "主题色与字体", title: `${NYI}：幻灯片文档主题编辑器（v0.7.0）；应用外观在标题栏「外观」`, disabled: true, run: () => {} }),
-              cmd({ id: "master", label: "母版与版式", title: `${NYI}：母版/版式设计（v0.7.0）`, disabled: true, run: () => {} }),
+              cmd({ id: "slide-theme", label: "主题色与字体", title: "编辑 .ppjs 文档主题颜色（v0.7.0；应用外观在标题栏「外观」）", run: () => ctx.onBasic("master") }),
+              cmd({ id: "master", label: "母版与版式", title: "母版/版式设计、应用与重置（v0.7.0）", run: () => ctx.onBasic("master") }),
             ],
           },
         ],
@@ -225,7 +235,7 @@ export function buildRibbonTab(id: string, ctx: RibbonCtx): RibbonTab {
             name: "开始放映",
             commands: [
               cmd({ id: "present", label: "放映 (F5)", title: "从当前页开始演示，Esc 退出", run: ctx.onPresent }),
-              cmd({ id: "rehearsal", label: "排练计时", title: `${NYI}：定时自动换页与循环（v0.7.0）`, disabled: true, run: () => {} }),
+              cmd({ id: "rehearsal", label: "换页与循环", title: "定时自动换页与循环放映（v0.7.0）", run: () => ctx.onBasic("page") }),
               cmd({ id: "speaker-view", label: "演讲者视图", title: `${NYI}：双屏演讲者视图（v0.8.0）`, disabled: true, run: () => {} }),
             ],
           },
@@ -242,6 +252,7 @@ export function buildRibbonTab(id: string, ctx: RibbonCtx): RibbonTab {
               cmd({ id: "toggle-thumbs", label: "缩略图栏", title: "显示/隐藏左侧缩略图栏", disabled: !ctx.canToggleThumbnails, run: () => { ctx.onToggleThumbnails(); } }),
               cmd({ id: "view-props", label: "属性面板", title: "在右侧任务窗格打开属性页签", run: () => ctx.onOpenTask("props") }),
               cmd({ id: "view-anim", label: "动画窗格", title: "在右侧任务窗格打开动画页签", run: () => ctx.onOpenTask("anim") }),
+              cmd({ id: "view-basic", label: "基本功能", title: "母版/页脚/格式刷/查找替换/裁剪/表格图表/备注（v0.7.0）", run: () => ctx.onBasic("master") }),
             ],
           },
           {
