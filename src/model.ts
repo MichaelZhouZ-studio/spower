@@ -625,6 +625,59 @@ export function applyAnimationPreset(doc: PpjsDoc, slide: Slide, preset: Animati
 // Starter deck
 // ---------------------------------------------------------------------------
 
+/** v0.5.5 · PowerPoint-style placeholder prompts (real text elements, never fake overlay). */
+export const PLACEHOLDER_TITLE_TEXT = "单击此处添加标题";
+export const PLACEHOLDER_SUBTITLE_TEXT = "单击此处添加副标题";
+
+/**
+ * Real `.ppjs` text elements for a blank / newly inserted slide.
+ * Geometry and font sizes scale linearly from the 2160-height 4K baseline
+ * (see docs/format.md 4K-magnitude floors: title >= 84, body >= 42).
+ * No schema change: these are ordinary TextElement records.
+ */
+export function placeholderElements(
+  slideId: string,
+  size: { width: number; height: number },
+  theme: Theme,
+): TextElement[] {
+  const sx = size.width / 3840;
+  const sy = size.height / 2160;
+  const font = theme.fontFamily ?? "DengXian, SimSun, sans-serif";
+  const color = theme.color ?? "#F2F0EA";
+  return [
+    newTextElement({
+      id: `${slideId}-title`,
+      x: Math.round(420 * sx),
+      y: Math.round(620 * sy),
+      w: Math.round(3000 * sx),
+      h: Math.round(360 * sy),
+      html: PLACEHOLDER_TITLE_TEXT,
+      fontSize: Math.round(180 * sy),
+      fontFamily: font,
+      fontWeight: 700,
+      color,
+      align: "left",
+      valign: "middle",
+      lineHeight: 1.1,
+    }),
+    newTextElement({
+      id: `${slideId}-subtitle`,
+      x: Math.round(420 * sx),
+      y: Math.round(1060 * sy),
+      w: Math.round(3000 * sx),
+      h: Math.round(240 * sy),
+      html: PLACEHOLDER_SUBTITLE_TEXT,
+      fontSize: Math.round(96 * sy),
+      fontFamily: font,
+      fontWeight: 400,
+      color,
+      align: "left",
+      valign: "top",
+      lineHeight: 1.2,
+    }),
+  ];
+}
+
 export function createStarterDeck(
   title: string,
   opts?: { ratio?: Ratio; size?: Size },

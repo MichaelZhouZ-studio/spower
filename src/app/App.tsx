@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // SlideKit is installed locally from the release tarball (@local/slidekit).
 import { createEditor } from "@local/slidekit";
 import "@local/slidekit/style.css";
-import { createStarterDeck, resolveSize, type PpjsDoc, type Ratio,
-  type MotionTokens,
+import { createStarterDeck, placeholderElements, PLACEHOLDER_TITLE_TEXT, PLACEHOLDER_SUBTITLE_TEXT,
+  resolveSize, type PpjsDoc, type Ratio, type MotionTokens, type Theme,
 } from "../model";
 import { validateDoc } from "../validate";
 import { serializeCanon, parseCanon } from "../canon";
@@ -38,6 +38,8 @@ type EditorHandle = {
   getDocument: () => SlideKitDeck;
   setDocument: (doc: SlideKitDeck) => void;
   on: (event: string, handler: (payload?: unknown) => void) => () => void;
+  addSlide: (slide?: Record<string, unknown>, index?: number) => string;
+  addElement: (type: string, patch?: Record<string, unknown>) => string;
   updateElement: (id: string, patch: Record<string, unknown>) => void;
   updateSlide: (id: string, patch: Record<string, unknown>) => void;
   present: () => void;
@@ -80,6 +82,8 @@ function downloadPpjs(doc: PpjsDoc, filename: string): string | null {
 
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
+  /** v0.5.5: in-memory placeholder prompts (deck element id → prompt text). Never stored in .ppjs. */
+  const placeholderPromptsRef = useRef<Map<string, string>>(new Map());
   const themeStoreRef = useRef<ThemeStore | null>(null);
   if (!themeStoreRef.current) themeStoreRef.current = getThemeStore();
   const [themeOpen, setThemeOpen] = useState(false);
@@ -249,6 +253,7 @@ export function App() {
       return;
     }
     const deck = ppjsToDeckForLoad(doc);
+    placeholderPromptsRef.current = new Map();
     assetsRef.current = typeof doc.assets === "object" && doc.assets !== null ? { ...doc.assets } : {};
     currentSlideIdRef.current = String(doc.slides[0]?.id ?? "");
     editorRef.current?.setDocument(deck);
@@ -336,13 +341,65 @@ export function App() {
       }),
     ];
 
+    // v0.5.5: double-click capture runs BEFORE SlideKit's canvas dblclick,
+    // clearing the placeholder prompt from the real .ppjs element so its
+    // Tiptap editor opens on an empty paragraph. Never rebuilds the editor.
+    const onDblClickCapture = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const node = target?.closest?.("[data-element-id]") as HTMLElement | null;
+      const id = node?.dataset.elementId;
+      const prompt = id ? placeholderPromptsRef.current.get(id) : undefined;
+      if (!id || !prompt) return;
+      const cur = editor.getDocument();
+      const el = (cur.slides.find((s) => String(s.id) === slideId)?.elements as Array<Record<string, unknown>> | undefined)
+        ?.find((x) => String(x.id) === id);
+      if (!el) return;
+      const content = el.content as { content?: Array<{ content?: Array<{ text?: string }> }> } | undefined;
+      const plain = content?.content?.[0]?.content?.[0]?.text ?? "";
+      if (plain === prompt) {
+        placeholderPromptsRef.current.delete(id);
+        editor.updateElement(id, { content: { type: "doc", content: [{ type: "paragraph", content: [] }] } });
+      }
+    };
+    containerRef.current.addEventListener("dblclick", onDblClickCapture, true);
+
     setStatus("就绪（新建空白文档）");
     return () => {
+      containerRef.current?.removeEventListener("dblclick", onDblClickCapture, true);
       off.forEach((fn) => fn());
       if (raf) cancelAnimationFrame(raf);
       editor.destroy();
       editorRef.current = null;
     };
+  }, []);
+
+  /** v0.5.5: convert .ppjs placeholder elements into SlideKit addElement patches via the same adapter. */
+  const placeholderPatches = useCallback((size: { width: number; height: number }, theme: Theme) => {
+    const probe: PpjsDoc = {
+      format: "spower/slides", version: 1, docId: "placeholder-probe", title: "", ratio: "custom",
+      size, theme, assets: {}, fonts: [], slides: [
+        { id: "ph", elements: placeholderElements("ph", size, theme), steps: [] },
+      ],
+    };
+    const deck = toSlideKit(probe).value;
+    return (deck.slides[0].elements as Array<Record<string, unknown>>).map(({ id: _id, ...rest }) => rest);
+  }, []);
+
+  /** v0.5.5: register live deck placeholder prompts in memory (never written to .ppjs). */
+  const registerPromptsFromDeck = useCallback(() => {
+    const deck = editorRef.current?.getDocument();
+    if (!deck) return;
+    const map = new Map<string, string>();
+    for (const slide of deck.slides) {
+      for (const el of (slide.elements as Array<Record<string, unknown>>) ?? []) {
+        const content = el.content as { content?: Array<{ content?: Array<{ text?: string }> }> } | undefined;
+        const text = content?.content?.[0]?.content?.[0]?.text ?? "";
+        if (text === PLACEHOLDER_TITLE_TEXT || text === PLACEHOLDER_SUBTITLE_TEXT) {
+          map.set(String(el.id), text);
+        }
+      }
+    }
+    placeholderPromptsRef.current = map;
   }, []);
 
   const onNew = () => {
@@ -358,7 +415,11 @@ export function App() {
       size = { width: parseInt(m[1], 10), height: parseInt(m[2], 10) };
     }
     const doc = createStarterDeck("未命名演示文稿", { ratio, size });
+    if (doc.slides[0]) {
+      doc.slides[0].elements = placeholderElements(String(doc.slides[0].id), size, doc.theme);
+    }
     loadPpjsIntoEditor(doc, "新建空白文档");
+    registerPromptsFromDeck();
   };
 
   const knownFontsRef = useRef<Set<string>>(new Set());
@@ -698,7 +759,24 @@ export function App() {
       await saveToPath(target);
     })();
   };
-  const onNewSlide = () => clickSkLabel(skRoot(), "新建页面", ".sk-tools");
+  const onNewSlide = () => {
+    // v0.5.5: create the slide + real placeholder text elements through
+    // SlideKit's own public commands (same undo stack, no editor rebuild).
+    const editor = editorRef.current;
+    if (!editor) return false;
+    const deck = editor.getDocument();
+    const first = deck.slides[0] as { background?: string } | undefined;
+    const theme = (deck.ppjs as { theme?: Theme } | undefined)?.theme ?? {
+      background: "#101418", color: "#F2F0EA", accent: "#FF9E8A",
+      fontFamily: "DengXian, SimSun, sans-serif",
+    };
+    editor.addSlide(first?.background ? { background: first.background } : {});
+    for (const patch of placeholderPatches({ width: deck.width, height: deck.height }, theme)) {
+      editor.addElement("text", patch);
+    }
+    registerPromptsFromDeck();
+    return true;
+  };
   const onFit = () => fitSkZoom(skRoot());
   const onToggleThumbnails = () => clickSkLabel(skRoot(), "切换页面栏", ".sk-tools");
   const onCopy = (text: string) => {
