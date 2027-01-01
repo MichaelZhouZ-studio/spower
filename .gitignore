@@ -9,3 +9,5 @@ coverage/
 *.tsbuildinfo
 vendor/
 tests/out/
+src-tauri/target/
+src-tauri/gen/schemas/

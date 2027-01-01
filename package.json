@@ -1,7 +1,7 @@
 {
   "name": "spower",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.5.0",
   "type": "module",
   "description": "SPower: .ppjs (Powerful Point + JSON) plaintext single-file slide format with editor and CLI tooling",
   "license": "MIT",
@@ -16,14 +16,21 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "spctl": "tsx src/cli/spctl.ts"
+    "spctl": "tsx src/cli/spctl.ts",
+    "tauri": "tauri",
+    "tauri:portable": "tauri build --no-default-features --features portable --config src-tauri/tauri.portable.conf.json",
+    "icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {
     "@local/slidekit": "file:third_party/local-slidekit-0.2.0.tgz",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
