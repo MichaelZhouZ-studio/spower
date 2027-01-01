@@ -250,6 +250,10 @@ export class PresentController {
       id: slide.id,
       width,
       height,
+      motionTokens: this.doc?.motionTokens,
+      motionFacts: this.doc?.motionFacts,
+      motionSeed: this.doc?.motionSeed,
+      transition: slide.transition,
       steps: (slide.steps ?? []).map((st) => ({
         id: st.id,
         order: st.order,

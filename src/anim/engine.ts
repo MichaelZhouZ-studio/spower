@@ -25,7 +25,11 @@
 import { Animator } from "./tween";
 import { RunContext, applyActionInstant, runAction } from "./actionRunner";
 import { getEffect } from "./effects";
-import type { PpjsAction } from "../model";
+import { evaluateCond } from "./conditions";
+import { scheduleGroup, type SchedNode } from "./schedule";
+import { leafFrameAt } from "./frameAt";
+import { getEasing } from "./easings";
+import type { CondExpr, PpjsAction } from "../model";
 import type { AnimPort, AnimSlideData } from "./port";
 
 export interface PlaybackState {
@@ -67,6 +71,7 @@ const IDLE_STATE: PlaybackState = {
 export class PresentationEngine {
   private slides: AnimSlideData[] = [];
   private slideIndex = -1;
+  private prevSlideIndex = -1;
   private groups: ClickGroup[] = [];
   private groupsCompleted = 0;
   private presenting = false;
@@ -134,6 +139,7 @@ export class PresentationEngine {
     this.presenting = false;
     this.paused = false;
     this.slideIndex = -1;
+    this.prevSlideIndex = -1;
     this.groups = [];
     this.groupsCompleted = 0;
     this.notify();
@@ -149,13 +155,22 @@ export class PresentationEngine {
       this.restoreSlide(this.slides[this.slideIndex]);
     }
 
+    this.prevSlideIndex = this.slideIndex >= 0 && this.slideIndex !== index ? this.slideIndex : this.prevSlideIndex;
     this.slideIndex = index;
-    this.groups = buildClickGroups(slide.steps);
+    this.groups = buildClickGroups(this.effectiveSteps(slide));
     this.groupsCompleted = 0;
 
     this.snapshotTargets(slide, index);
     this.restoreSlide(slide);
     this.applyInitialHidden(slide);
+
+    // v0.4.0 "morph" transition: pair elements between the previous slide and
+    // this one by STABLE ELEMENT ID (Bento morphKey discipline — no hand-filled
+    // ids). Matched elements fly from the previous geometry to their authored
+    // spot; unmatched extras fade. Pure visual overlay, never touches the store.
+    if (!opts.playAll && slide.transition?.type === "morph" && this.prevSlideIndex >= 0) {
+      this.applyMorphEntry(this.slides[this.prevSlideIndex], slide);
+    }
 
     if (opts.playAll) {
       // Entering from the left (backward navigation): land fully played.
@@ -338,6 +353,98 @@ export class PresentationEngine {
     this.finishPreview();
   }
 
+  /**
+   * Arbitrary seek (v0.4.0): rebuild the slide's visual state as it would
+   * look at time `tMs` into click group `groupIndex`. PURE function of
+   * (steps, tokens, groupIndex, tMs) — the same call twice paints the same
+   * frames (tinyfly/motionary seek discipline: compute from time, never from
+   * an accumulated playhead). At t ≥ the group's span the output equals the
+   * settled (instant-applied) state, keeping bench3/bench4 consistent.
+   *
+   * Groups before `groupIndex` are instant-applied (fully played). Nodes
+   * inside the group that start after t are NOT painted — entrance targets
+   * stay in their initial-hidden state, matching applyInitialHidden. Works
+   * in edit mode and during presentation; never advances playback state,
+   * never touches undo, never mutates document data.
+   */
+  seek(groupIndex: number, tMs: number): void {
+    const slide = this.slides[Math.max(0, this.slideIndex)];
+    if (!slide) return;
+    const groups = this.presenting ? this.groups : buildClickGroups(this.effectiveSteps(slide));
+    if (groupIndex < 0 || groupIndex >= groups.length) return;
+    this.cancelActiveWork();
+
+    this.restoreSlide(slide);
+    this.applyInitialHidden(slide);
+    const ctx = this.createRunContext();
+    this.currentRun = ctx;
+
+    // Groups before the seek target: fully played (instant settled states).
+    for (let i = 0; i < groupIndex; i++) {
+      for (const step of groups[i].steps) {
+        for (const action of step.actions) applyActionInstant(ctx, action);
+      }
+    }
+
+    // Paint the target group's nodes at their local progress.
+    const tokens = slide.motionTokens;
+    const nodes = scheduleGroup(groups[groupIndex].steps, tokens);
+    for (const node of nodes) {
+      if (node.start > tMs) continue; // not yet started → initial state stands
+      const localT = node.end > node.start ? (tMs - node.start) / (node.end - node.start) : 1;
+      const eased = applyEasing(node, localT);
+      const dir = typeof node.action.direction === "string" ? node.action.direction : "";
+      for (const id of (node.action.targetShapeIds ?? []) as string[]) {
+        if (!slide.elements.has(id) || !this.port.elementExists(id)) continue;
+        const st = ctx.slide.elements.get(id);
+        if (!st) continue;
+        this.port.applyFrames([{ id, frame: leafFrameAt(node.effect, node.action, ctx.slide, eased, st, dir) }]);
+      }
+    }
+    this.notify();
+  }
+
+  /**
+   * v0.4.0 "morph" slide transition: pair elements by stable id between the
+   * previous slide and the entering one; matched pairs tween from the
+   * previous geometry (dx/dy/scale delta) to their authored spot. Elements
+   * only on the previous slide fade out; only-on-current elements follow the
+   * normal entrance rules (initial hidden etc.).
+   */
+  private applyMorphEntry(prev: AnimSlideData, slide: AnimSlideData): void {
+    const durationMs = Math.max(0, typeof slide.transition?.durationMs === "number" ? slide.transition.durationMs : 400);
+    if (durationMs === 0) return;
+    const ctx = this.createRunContext();
+    this.currentRun = ctx;
+    const pairs: Array<{ id: string; dx: number; dy: number; scale: number; fadeOut: boolean }> = [];
+    for (const [id, cur] of slide.elements) {
+      if (!this.port.elementExists(id)) continue;
+      const before = prev.elements.get(id);
+      if (before && before.w > 0 && cur.w > 0) {
+        pairs.push({ id, dx: before.x - cur.x, dy: before.y - cur.y, scale: before.w / cur.w, fadeOut: false });
+      } else if (!before) {
+        // New on this slide while morphing: brief fade-in from nothing.
+        pairs.push({ id, dx: 0, dy: 0, scale: 1, fadeOut: true });
+      }
+    }
+    if (!pairs.length) return;
+    const easing = getEasing("ease-in-out");
+    const handle = ctx.animator.tween({
+      durationMs,
+      easing,
+      onUpdate: (t) => {
+        const updates = pairs.map((p) => ({
+          id: p.id,
+          frame: p.fadeOut
+            ? { ...emptyFrameLocal(), opacity: t } // fade the newcomer in
+            : { ...emptyFrameLocal(), dx: p.dx * (1 - t), dy: p.dy * (1 - t), scale: 1 + (p.scale - 1) * (1 - t) },
+        }));
+        if (updates.length) this.port.applyFrames(updates);
+      },
+    });
+    void ctx.wait(handle).catch(() => {});
+  }
+
   // ------------------------------------------------------------------ private
 
   private finishPreview(): void {
@@ -357,7 +464,32 @@ export class PresentationEngine {
 
   private createRunContext(): RunContext {
     const slide = this.slides[this.slideIndex >= 0 ? this.slideIndex : 0];
-    return new RunContext(this.port, this.animator, slide as AnimSlideData);
+    return new RunContext(this.port, this.animator, slide as AnimSlideData, (slide as AnimSlideData).motionTokens);
+  }
+
+  /**
+   * Steps that survive their pure-data `when` condition (v0.4.0). Skipping
+   * happens BEFORE click-group partitioning, so a skipped step never
+   * consumes a click. Deterministic: evaluation depends only on
+   * {facts, seed, node path}, never on call order.
+   */
+  private effectiveSteps(slide: AnimSlideData): AnimSlideData["steps"] {
+    const facts = slide.motionFacts ?? {};
+    const seed = slide.motionSeed ?? 1;
+    const env = { facts, seed, key: "" };
+    const check = (when: unknown, key: string): boolean => {
+      if (when === undefined) return true;
+      try {
+        return evaluateCond(when as CondExpr, { ...env, key });
+      } catch {
+        return true; // malformed conditions are rejected by validate; play safe
+      }
+    };
+    const out: AnimSlideData["steps"] = [];
+    slide.steps.forEach((st, i) => {
+      if (check(st.when, `slides[..].steps[${st.id ?? i}]`)) out.push(st);
+    });
+    return out;
   }
 
   private cancelActiveWork(): void {
@@ -403,7 +535,7 @@ export class PresentationEngine {
         for (const child of action.actions) visit(child);
       }
     };
-    for (const step of slide.steps) for (const action of step.actions) visit(action);
+    for (const step of this.effectiveSteps(slide)) for (const action of step.actions) visit(action);
     const paint = hidden
       .filter((id) => this.port.elementExists(id))
       .map((id) => ({ id, frame: { dx: 0, dy: 0, scale: 1, rotateDelta: 0, opacity: 0, hidden: true, clip: null } }));
@@ -457,6 +589,18 @@ export class PresentationEngine {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Local empty-frame helper (keeps the engine free of extra imports). */
+function emptyFrameLocal(): import("./port").AnimFrame {
+  return { dx: 0, dy: 0, scale: 1, rotateDelta: 0, opacity: -1, hidden: false, clip: null };
+}
+
+/** Clamp + apply the node's easing for seek (mirrors runTween). */
+function applyEasing(node: SchedNode, localT: number): number {
+  const easing = getEasing(typeof node.action.easing === "string" ? node.action.easing : undefined);
+  const t = Math.max(0, Math.min(1, localT));
+  return easing(t);
+}
+
 /** Partition steps into click groups (see module doc). */
 export function buildClickGroups(steps: AnimSlideData["steps"]): ClickGroup[] {
   const sorted = [...(steps ?? [])].sort((a, b) => a.order - b.order);
@@ -504,3 +648,4 @@ function collectSlideTargets(slide: AnimSlideData): string[] {
   for (const step of slide.steps) for (const action of step.actions) visit(action);
   return [...ids];
 }
+

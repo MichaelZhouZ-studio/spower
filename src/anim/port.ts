@@ -13,7 +13,7 @@
  * settled-frame export/measure/print path untouched.
  */
 
-import type { PpjsAction } from "../model";
+import type { MotionTokens, PpjsAction } from "../model";
 
 /** Model state of one element, as authored in the document (never mutated). */
 export interface AnimElementState {
@@ -62,6 +62,14 @@ export interface AnimSlideData {
   id: string;
   width: number;
   height: number;
-  steps: Array<{ id: string; order: number; trigger: { type: string }; actions: PpjsAction[] }>;
+  steps: Array<{ id: string; order: number; trigger: { type: string }; actions: PpjsAction[]; when?: unknown }>;
   elements: Map<string, AnimElementState>;
+  /** Deck-level motion tokens (token refs in timing fields resolve here). */
+  motionTokens?: MotionTokens;
+  /** Deck-level facts consumed by `when` conditions (v0.4.0). */
+  motionFacts?: Record<string, boolean | number | string>;
+  /** Seed for seeded condition evaluation (default 1). */
+  motionSeed?: number;
+  /** Slide transition (v0.4.0 adds "morph": derived from stable element ids). */
+  transition?: { type: string; durationMs?: number; [key: string]: unknown };
 }

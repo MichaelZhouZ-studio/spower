@@ -22,7 +22,8 @@
 import { Animator, type AnimationHandle } from "./tween";
 import { getEasing } from "./easings";
 import { getEffect } from "./effects";
-import type { PpjsAction } from "../model";
+import { resolveTiming } from "./conditions";
+import type { MotionTokens, PpjsAction } from "../model";
 import { emptyFrame, type AnimFrame, type AnimPort, type AnimSlideData, type AnimElementState } from "./port";
 
 export class RunContext {
@@ -34,6 +35,8 @@ export class RunContext {
     readonly port: AnimPort,
     readonly animator: Animator,
     readonly slide: AnimSlideData,
+    /** Deck motion tokens; timing token refs resolve against these (v0.4.0). */
+    readonly tokens?: MotionTokens,
   ) {}
 
   get settled(): boolean {
@@ -147,7 +150,7 @@ export async function runAction(ctx: RunContext, action: PpjsAction): Promise<vo
     return;
   }
   if (action.type === "wait") {
-    const d = typeof action.durationMs === "number" && action.durationMs > 0 ? action.durationMs : 0;
+    const d = resolveTiming(action.durationMs, ctx.tokens, 0);
     if (d > 0) await ctx.wait(ctx.animator.delay(d));
     return;
   }
@@ -156,10 +159,8 @@ export async function runAction(ctx: RunContext, action: PpjsAction): Promise<vo
   const targets = existingTargets(ctx, action.targetShapeIds);
   if (!targets.length) return;
 
-  const delayMs = typeof action.delayMs === "number" && action.delayMs > 0 ? action.delayMs : 0;
-  const durationMs = typeof action.durationMs === "number" && action.durationMs >= 0
-    ? action.durationMs
-    : (spec?.defaultDurationMs ?? 500);
+  const delayMs = resolveTiming(action.delayMs, ctx.tokens, 0);
+  const durationMs = resolveTiming(action.durationMs, ctx.tokens, spec?.defaultDurationMs ?? 500);
   const dir = typeof action.direction === "string" ? action.direction : "";
   const slide = ctx.slide;
 
