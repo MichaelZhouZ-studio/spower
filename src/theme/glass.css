@@ -67,8 +67,10 @@ html[data-sp-lowpower="1"] .sp-glass {
   }
 }
 
-/* Windows High Contrast / forced colors → system colors, no material */
+/* Windows High Contrast / forced colors → system colors, no material.
+ * Same specificity as the glass recipe (placed later → wins). */
 @media (forced-colors: active) {
+  [data-sp-skin="glass"] .sp-glass,
   .sp-glass {
     background: Canvas;
     border: 1px solid CanvasText;

@@ -75,6 +75,9 @@ body {
 
 .sp-topbar {
   position: relative;
+  /* own stacking context above the editor (SlideKit uses isolation:isolate),
+     so the settings popover always paints above .sk-tools */
+  z-index: 40;
   display: flex;
   gap: 8px;
   align-items: center;
