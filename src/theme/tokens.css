@@ -28,31 +28,31 @@
 
   /* --- accent 13-step scale (light). Step 1..12 opaque, 13 = alpha solid --- */
   --sp-accent-1: #fff9f5;
-  --sp-accent-2: #fcf0e9;
-  --sp-accent-3: #fae2d4;
-  --sp-accent-4: #f4d0bd;
-  --sp-accent-5: #ecbba0;
-  --sp-accent-6: #de9f7c;
-  --sp-accent-7: #cd8256;
-  --sp-accent-8: #bc6429;
+  --sp-accent-2: #f8ece5;
+  --sp-accent-3: #f6ddd0;
+  --sp-accent-4: #f3cfbb;
+  --sp-accent-5: #f1c0a4;
+  --sp-accent-6: #f0b18c;
+  --sp-accent-7: #eea174;
+  --sp-accent-8: #ed9058;
   --sp-accent-9: #ed7d31;
   --sp-accent-10: #dd6f1d;
-  --sp-accent-11: #b15713;
-  --sp-accent-12: #4c1f00;
+  --sp-accent-11: #b15613;
+  --sp-accent-12: #441b00;
   --sp-accent-alpha: rgba(237, 125, 49, 0.88);
   /* alpha twins — a1..a12 */
   --sp-accent-a1: rgba(255, 249, 245, 0.14);
-  --sp-accent-a2: rgba(252, 240, 233, 0.22);
-  --sp-accent-a3: rgba(250, 226, 212, 0.3);
-  --sp-accent-a4: rgba(244, 208, 189, 0.38);
-  --sp-accent-a5: rgba(236, 187, 160, 0.46);
-  --sp-accent-a6: rgba(222, 159, 124, 0.54);
-  --sp-accent-a7: rgba(205, 130, 86, 0.8);
-  --sp-accent-a8: rgba(188, 100, 41, 0.8);
+  --sp-accent-a2: rgba(248, 236, 229, 0.22);
+  --sp-accent-a3: rgba(246, 221, 208, 0.3);
+  --sp-accent-a4: rgba(243, 207, 187, 0.38);
+  --sp-accent-a5: rgba(241, 192, 164, 0.46);
+  --sp-accent-a6: rgba(240, 177, 140, 0.54);
+  --sp-accent-a7: rgba(238, 161, 116, 0.8);
+  --sp-accent-a8: rgba(237, 144, 88, 0.8);
   --sp-accent-a9: rgba(237, 125, 49, 1);
   --sp-accent-a10: rgba(221, 111, 29, 0.8);
-  --sp-accent-a11: rgba(198, 106, 45, 0.8);
-  --sp-accent-a12: rgba(76, 31, 0, 0.8);
+  --sp-accent-a11: rgba(179, 89, 23, 0.8);
+  --sp-accent-a12: rgba(68, 27, 0, 0.8);
   --sp-on-accent: #1c1206;
 
   /* --- paired gray scale (light), same hue as the accent, very low chroma --- */
@@ -118,29 +118,29 @@
 
   /* --- accent 13-step scale (dark): step 9 lifted, step 11 raised to 4.5:1 --- */
   --sp-accent-1: #160d08;
-  --sp-accent-2: #21120a;
-  --sp-accent-3: #341a0a;
-  --sp-accent-4: #4b250c;
-  --sp-accent-5: #6a340f;
-  --sp-accent-6: #8b4411;
-  --sp-accent-7: #b55b1a;
-  --sp-accent-8: #dc7023;
+  --sp-accent-2: #2a1a12;
+  --sp-accent-3: #422717;
+  --sp-accent-4: #5c341c;
+  --sp-accent-5: #79411e;
+  --sp-accent-6: #964e1e;
+  --sp-accent-7: #b65b1a;
+  --sp-accent-8: #d56918;
   --sp-accent-9: #ea7f3a;
-  --sp-accent-10: #fd8b42;
-  --sp-accent-11: #ffb388;
+  --sp-accent-10: #ff924e;
+  --sp-accent-11: #ffba93;
   --sp-accent-12: #ffeade;
   --sp-accent-alpha: rgba(234, 127, 58, 0.88);
   --sp-accent-a1: rgba(22, 13, 8, 0.14);
-  --sp-accent-a2: rgba(33, 18, 10, 0.22);
-  --sp-accent-a3: rgba(52, 26, 10, 0.3);
-  --sp-accent-a4: rgba(75, 37, 12, 0.38);
-  --sp-accent-a5: rgba(106, 52, 15, 0.46);
-  --sp-accent-a6: rgba(139, 68, 17, 0.54);
-  --sp-accent-a7: rgba(181, 91, 26, 0.8);
-  --sp-accent-a8: rgba(220, 112, 35, 0.8);
+  --sp-accent-a2: rgba(42, 26, 18, 0.22);
+  --sp-accent-a3: rgba(66, 39, 23, 0.3);
+  --sp-accent-a4: rgba(92, 52, 28, 0.38);
+  --sp-accent-a5: rgba(121, 65, 30, 0.46);
+  --sp-accent-a6: rgba(150, 78, 30, 0.54);
+  --sp-accent-a7: rgba(182, 91, 26, 0.8);
+  --sp-accent-a8: rgba(213, 105, 24, 0.8);
   --sp-accent-a9: rgba(234, 127, 58, 1);
-  --sp-accent-a10: rgba(253, 139, 66, 0.8);
-  --sp-accent-a11: rgba(255, 179, 136, 0.8);
+  --sp-accent-a10: rgba(255, 146, 78, 0.8);
+  --sp-accent-a11: rgba(255, 186, 147, 0.8);
   --sp-accent-a12: rgba(255, 234, 222, 0.8);
   --sp-on-accent: #1c1206;
 

@@ -3,7 +3,70 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>SPower — .ppjs 编辑器</title>
+
+    <!--
+      Theme first-frame guard (v0.3.6, ES5, runs before any rendering).
+      Reads localStorage → resolves mode → writes data-sp-* on <html>.
+      Compute attributes only: no listeners, no requests. Without a stored
+      record it paints light (never infers the system scheme here).
+    -->
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement;
+          var s = null;
+          try {
+            var raw = window.localStorage ? window.localStorage.getItem("spower.theme.v1") : null;
+            s = raw ? JSON.parse(raw) : null;
+          } catch (e) {
+            s = null;
+          }
+          var skin = s && s.skin === "glass" ? "glass" : "orange";
+          var pref = (s && s.mode) || "light";
+          if (pref !== "light" && pref !== "dark" && pref !== "system" && pref !== "time") pref = "light";
+          var resolved = "light";
+          if (pref === "dark") {
+            resolved = "dark";
+          } else if (pref === "system") {
+            resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          } else if (pref === "time") {
+            var hm = function (v, fb) {
+              var m = /^(\d{1,2}):(\d{2})$/.exec(String(v));
+              if (!m) return fb;
+              var h = parseInt(m[1], 10);
+              var mi = parseInt(m[2], 10);
+              if (h < 0 || h > 23 || mi < 0 || mi > 59) return fb;
+              return h * 60 + mi;
+            };
+            var t = new Date();
+            var now = t.getHours() * 60 + t.getMinutes();
+            var a = hm(s && s.timeStart, 20 * 60);
+            var b = hm(s && s.timeEnd, 7 * 60);
+            var dark = false;
+            if (a !== b) {
+              if (a < b) dark = now >= a && now < b;
+              else dark = now >= a || now < b;
+            }
+            resolved = dark ? "dark" : "light";
+          }
+          if (s && s.solidPanels === true) d.setAttribute("data-sp-solid", "1");
+          d.setAttribute("data-sp-skin", skin);
+          d.setAttribute("data-sp-mode", resolved);
+          window.__SP_HEAD_THEME__ = { skin: skin, mode: resolved, pref: pref };
+        } catch (e) {
+          /* attributes stay absent → tokens.css light defaults apply */
+        }
+      })();
+    </script>
+    <style>
+      /* critical-color pre-paint: same values as --sp-bg (light/dark) so the
+         very first frame already matches the resolved mode, before app CSS */
+      html { background: #fcf8f6; color-scheme: light; }
+      html[data-sp-mode="dark"] { background: #141110; color-scheme: dark; }
+      body { margin: 0; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

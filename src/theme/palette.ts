@@ -207,13 +207,21 @@ export function generateAccentScale(baseHex: string): AccentScale {
   const C0 = base.C;
   const L0 = base.L;
 
-  // Light mode OKLCH lightness ladder; step 9 is the base color itself.
-  const lightL = [0.985, 0.962, 0.928, 0.884, 0.83, 0.755, 0.675, 0.595, L0, Math.max(0.5, L0 - 0.045), 0.62, 0.3];
+  // Light mode OKLCH lightness ladder — steps 1..9 descend linearly from
+  // near-white to the base color itself (step 9 = solid = base), 10..12 go
+  // darker for solid-hover and the two readable-text steps.
+  const lightL: number[] = [];
+  for (let i = 0; i < 9; i++) lightL.push(0.985 - (0.985 - L0) * (i / 8));
+  lightL.push(Math.max(0.05, L0 - 0.045), Math.max(0.05, L0 - 0.14), 0.28);
   const lightC = [0.05, 0.1, 0.2, 0.3, 0.42, 0.55, 0.68, 0.82, 1, 1, 0.85, 0.5];
   const light = lightL.map((L, i) => oklchToHex(L, C0 * lightC[i], H));
 
-  // Dark mode ladder: step 9 is lifted so it stays visible on dark surfaces.
-  const darkL = [0.17, 0.2, 0.25, 0.31, 0.39, 0.47, 0.57, 0.66, Math.max(L0, 0.68), 0.75, 0.83, 0.95];
+  // Dark mode ladder: steps 1..9 rise linearly to the lifted solid color,
+  // 10..12 rise further for hover and readable text.
+  const Ls = Math.max(L0, 0.68);
+  const darkL: number[] = [];
+  for (let i = 0; i < 9; i++) darkL.push(0.17 + (Ls - 0.17) * (i / 8));
+  darkL.push(Math.min(0.9, Ls + 0.06), Math.min(0.93, Ls + 0.14), 0.95);
   const darkC = [0.12, 0.18, 0.3, 0.42, 0.56, 0.7, 0.85, 0.98, 0.95, 1, 0.85, 0.5];
   const dark = darkL.map((L, i) => oklchToHex(L, C0 * darkC[i], H));
 
