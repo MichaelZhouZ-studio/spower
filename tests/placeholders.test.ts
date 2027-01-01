@@ -51,18 +51,16 @@ describe("v0.5.5 placeholders & 4K WYSIWYG", () => {
     }
   });
 
-  it("placeholder round-trip through SlideKit adapter preserves geometry/text/style (theme font inherited)", () => {
+  it("placeholder round-trip through SlideKit adapter preserves geometry/text/style (lossless since v0.7.0)", () => {
     const doc = docWithPlaceholders();
     const deck = toSlideKit(doc).value;
     const restored = fromSlideKit(deck).value;
-    // Adapter omits element fontFamily when it equals doc.theme.fontFamily
-    // (theme inheritance, v0.1.0 rule); no other semantic field may differ.
+    // v0.1.0 used to drop element fontFamily when it equaled doc.theme.fontFamily;
+    // v0.7.0 ppjsNativeDefaults sidecar distinguishes an explicit theme font from
+    // an inherited SlideKit display default, so the round trip is now lossless.
     const ops = diffDocs(parseCanon(serializeCanon(doc)), parseCanon(serializeCanon(restored)))
       .filter((o) => o.path !== "docId");
-    expect(ops.map((o) => o.path)).toEqual([
-      "slides[0].elements[0].fontFamily",
-      "slides[0].elements[1].fontFamily",
-    ]);
+    expect(ops.map((o) => o.path)).toEqual([]);
     expect(serializeCanon(parseCanon(serializeCanon(doc)))).toBe(serializeCanon(doc));
   });
 

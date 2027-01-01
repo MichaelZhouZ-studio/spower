@@ -15,6 +15,7 @@ import {
 } from "./basicCommands";
 import { applyLayoutToSlide, insertLayout, resetSlideToLayout, mastersOf, layoutOf,
   type CropPreset, type MasterLayout } from "../features";
+import { exportSlideJpeg, openHandoutExport, openNotesPagesExport } from "./exportBrowser";
 
 export interface BasicFeaturesPanelProps {
   api: DeckApi;
@@ -30,6 +31,7 @@ const SECTIONS = [
   ["find", "查找与替换"], ["spell", "拼写检查"], ["image", "图片与裁剪"],
   ["text", "文本与段落"], ["shape", "形状 / 连接线 / 组合"], ["table", "表格与图表"],
   ["link", "超链接与媒体"], ["notes", "演讲者备注"], ["selection", "选择面板 / 视图辅助"],
+  ["export", "导出（讲义 / 备注页 / JPEG）"],
 ] as const;
 
 function pickDataUri(file: File | undefined, cb: (uri: string) => void): void {
@@ -537,6 +539,26 @@ export function BasicFeaturesPanel({ api, doc, currentSlideId, selectedDeckIds, 
                 })}
               </div>
             ))}
+          </div>
+        </>;
+        // F61 / F64 export: same settled-frame renderer as CLI export
+        if (key === "export") return <>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {btn("讲义（4 页/张，打印为 PDF）", () => {
+              const ok = openHandoutExport(doc, 4);
+              commit(ok ? "已打开讲义打印视图（可选择另存为 PDF）" : "弹窗被浏览器拦截，请允许弹窗后重试");
+            })}
+            {btn("备注页（打印为 PDF）", () => {
+              const ok = openNotesPagesExport(doc);
+              commit(ok ? "已打开备注页打印视图（可选择另存为 PDF）" : "弹窗被浏览器拦截，请允许弹窗后重试");
+            })}
+          </div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {btn("导出当前页 JPEG", () => {
+              void exportSlideJpeg(doc, slideIndex)
+                .then((name) => commit(`已导出 JPEG：${name}`))
+                .catch((e) => commit(`JPEG 导出失败：${(e as Error).message}`));
+            })}
           </div>
         </>;
         return null;

@@ -1,0 +1,312 @@
+{
+  "assets": {},
+  "docId": "42efa825-a66a-4781-bb4f-269f851d1696",
+  "fonts": [],
+  "footer": {
+    "date": "2026-12-28",
+    "showDate": true,
+    "showNumber": true,
+    "text": "SPower v0.7.0"
+  },
+  "format": "spower/slides",
+  "masters": [
+    {
+      "background": "#203040",
+      "id": "m1",
+      "layouts": [
+        {
+          "background": "#24354A",
+          "elements": [
+            {
+              "fontSize": 48,
+              "h": 160,
+              "html": "版式占位符",
+              "id": "ph1",
+              "type": "text",
+              "w": 2400,
+              "x": 160,
+              "y": 160
+            }
+          ],
+          "id": "l1",
+          "name": "标题与内容"
+        },
+        {
+          "id": "l2",
+          "name": "空白版式"
+        }
+      ],
+      "name": "默认母版"
+    }
+  ],
+  "meta": {
+    "author": "",
+    "company": "",
+    "event": "",
+    "subject": ""
+  },
+  "motionTokens": {
+    "fast": 300,
+    "normal": 600,
+    "slow": 1200
+  },
+  "playback": {
+    "autoAdvanceMs": 6000,
+    "loop": true
+  },
+  "ratio": "16:9",
+  "size": {
+    "height": 2160,
+    "width": 3840
+  },
+  "slides": [
+    {
+      "advance": {
+        "afterMs": 5000
+      },
+      "background": "#101418",
+      "backgroundGradient": {
+        "angle": 135,
+        "stops": [
+          {
+            "at": 0,
+            "color": "#ED7D31"
+          },
+          {
+            "at": 1,
+            "color": "#203040"
+          }
+        ]
+      },
+      "elements": [
+        {
+          "autofit": "shrink",
+          "color": "#F2F0EA",
+          "fontSize": 64,
+          "h": 300,
+          "html": "标题 \u003ca href=\"#s2\">下一页\u003c/a>",
+          "id": "t1",
+          "indent": 40,
+          "link": {
+            "slideId": "s2"
+          },
+          "list": {
+            "type": "bullet"
+          },
+          "name": "主标题",
+          "spaceAfter": 30,
+          "spaceBefore": 20,
+          "type": "text",
+          "w": 1200,
+          "x": 100,
+          "y": 100
+        },
+        {
+          "crop": {
+            "bottom": 0.2,
+            "left": 0.1,
+            "right": 0.2,
+            "top": 0.1
+          },
+          "cropPreset": "custom",
+          "h": 400,
+          "id": "im1",
+          "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+          "type": "image",
+          "w": 500,
+          "x": 1400,
+          "y": 100
+        },
+        {
+          "arrowHead": "both",
+          "fillGradient": {
+            "angle": 90,
+            "stops": [
+              {
+                "at": 0,
+                "color": "#ED7D31"
+              },
+              {
+                "at": 1,
+                "color": "#7EA8D8"
+              }
+            ]
+          },
+          "h": 300,
+          "id": "sh1",
+          "shape": "rect",
+          "stroke": "#F2F0EA",
+          "strokeDash": "dash",
+          "type": "shape",
+          "w": 500,
+          "x": 100,
+          "y": 500
+        },
+        {
+          "arrow": "end",
+          "color": "#8CC7B5",
+          "from": {
+            "x": 650,
+            "y": 500
+          },
+          "h": 300,
+          "id": "cx1",
+          "strokeWidth": 4,
+          "to": {
+            "x": 1150,
+            "y": 800
+          },
+          "type": "connector",
+          "w": 500,
+          "x": 650,
+          "y": 500
+        },
+        {
+          "elements": [
+            {
+              "h": 100,
+              "html": "组合内文字",
+              "id": "gc1",
+              "type": "text",
+              "w": 300,
+              "x": 50,
+              "y": 50
+            },
+            {
+              "fill": "#8CC7B5",
+              "h": 200,
+              "id": "gc2",
+              "shape": "ellipse",
+              "type": "shape",
+              "w": 200,
+              "x": 400,
+              "y": 200
+            }
+          ],
+          "h": 600,
+          "id": "gr1",
+          "type": "group",
+          "w": 800,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "columns": [
+            {
+              "w": 300
+            },
+            {
+              "w": 300
+            },
+            {
+              "w": 300
+            }
+          ],
+          "h": 400,
+          "id": "tb1",
+          "rows": [
+            {
+              "cells": [
+                {
+                  "bg": "#1B2229",
+                  "border": "1px solid #8CC7B5",
+                  "colSpan": 2,
+                  "html": "合并格"
+                },
+                {
+                  "html": "C"
+                }
+              ]
+            },
+            {
+              "cells": [
+                {
+                  "html": "A"
+                },
+                {
+                  "html": "B"
+                },
+                {
+                  "html": "D"
+                }
+              ]
+            }
+          ],
+          "type": "table",
+          "w": 900,
+          "x": 1200,
+          "y": 600
+        },
+        {
+          "h": 500,
+          "id": "ch1",
+          "option": {
+            "series": [
+              {
+                "data": [
+                  12,
+                  18
+                ],
+                "name": "S1"
+              }
+            ],
+            "type": "bar",
+            "xAxis": {
+              "data": [
+                "Q1",
+                "Q2"
+              ]
+            }
+          },
+          "type": "chart",
+          "w": 900,
+          "x": 100,
+          "y": 900
+        }
+      ],
+      "id": "s1",
+      "layoutId": "l1",
+      "name": "封面",
+      "notes": "第一页演讲者备注（native notesSlide）",
+      "steps": [],
+      "transition": {
+        "durationMs": 400,
+        "type": "fade"
+      }
+    },
+    {
+      "advance": {
+        "afterMs": 3000
+      },
+      "backgroundImage": {
+        "fit": "cover",
+        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+      },
+      "elements": [
+        {
+          "h": 200,
+          "hidden": true,
+          "html": "隐藏页内容",
+          "id": "h1",
+          "name": "隐藏文本",
+          "type": "text",
+          "w": 800,
+          "x": 100,
+          "y": 100
+        }
+      ],
+      "hidden": true,
+      "id": "s2",
+      "name": "隐藏与背景图",
+      "notes": "第二页备注"
+    }
+  ],
+  "theme": {
+    "accent": "#FF9E8A",
+    "background": "#101418",
+    "color": "#F2F0EA",
+    "fontFamily": "DengXian, SimSun, sans-serif"
+  },
+  "title": "v0.7.0 基本项双列验收",
+  "version": 1
+}

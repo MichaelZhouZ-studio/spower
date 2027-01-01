@@ -319,9 +319,19 @@ export function ppjsToPptx(doc: PpjsDoc, extraLedger?: FidelityLedger): PptxExpo
       const hit = (doc.assets as Record<string, unknown> | undefined)?.[m[1]];
       return typeof hit === "string" ? hit : "";
     };
+    // OOXML <p:bg> holds exactly one fill. When a gradient or image background
+    // wins, keep the original solid background verbatim in PPTX_RAW so the
+    // editor's four-surface fallback survives round trip without silent drop.
+    const preserveSolidBg = () => {
+      if (typeof slide.background === "string") {
+        ledger.preserveField(`slides[${si}].background`, slide.background,
+          "DROP_BG_SOLID_OVERRIDDEN", "solid background overridden by gradient/image <p:bg>; preserved in PPTX_RAW");
+      }
+    };
     if (bgGrad && Array.isArray(bgGrad.stops) && bgGrad.stops.length >= 2) {
       bg = `<p:bg><p:bgPr>${gradFillXml(bgGrad)}<a:effectLst/></p:bgPr></p:bg>`;
       ledger.add("NATIVE_BG_GRADIENT", "carried", `slides[${si}].backgroundGradient`, "backgroundGradient → <p:bg><a:gradFill>");
+      preserveSolidBg();
     } else if (bgImg?.src) {
       const parsed = parseDataUri(assetSrc(bgImg.src));
       if (parsed) {
@@ -334,6 +344,7 @@ export function ppjsToPptx(doc: PpjsDoc, extraLedger?: FidelityLedger): PptxExpo
           if (bgImg[k] !== undefined) ledger.preserveField(`slides[${si}].backgroundImage.${k}`, bgImg[k],
             "DROP_BG_IMAGE_FIT", `backgroundImage.${k} has no direct <p:bg> slot; preserved in PPTX_RAW`);
         }
+        preserveSolidBg();
       }
     } else if (typeof slide.background === "string") {
       bg = `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="${rgb(slide.background, "101418")}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`;

@@ -127,6 +127,39 @@ function escapeHtmlText(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+interface LinkSegment { href: string; text: string }
+
+/** Extract inline <a href="#...">text</a> spans for sidecar preservation. */
+function extractLinkSegments(html: string): LinkSegment[] {
+  const out: LinkSegment[] = [];
+  const re = /<a\s+[^>]*href\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    out.push({ href: m[1], text: escapeHtmlText(m[2]).replace(/<[^>]*>/g, "") });
+  }
+  return out;
+}
+
+/** Re-apply sidecar link spans to sanitized inline html after Tiptap restore. */
+function restoreLinkSegments(html: string, segments: LinkSegment[]): string {
+  let out = html;
+  for (const seg of segments) {
+    if (typeof seg.href !== "string" || typeof seg.text !== "string" || !seg.text) continue;
+    const needle = escapeHtmlText(seg.text).replace(/<[^>]*>/g, "");
+    const at = out.indexOf(needle);
+    if (at < 0) continue;
+    const before = out.slice(0, at);
+    if (/<a\s[^>]*[^>]*$/.test(before)) continue;
+    out = `${before}<a href="${escapeHtmlText(seg.href)}">${needle}</a>${out.slice(at + needle.length)}`;
+  }
+  return out;
+}
+
+/** True when a native SlideKit display default equals the value we invented for an absent .ppjs field. */
+function isInheritedDefault(defaults: Record<string, unknown> | undefined, key: string, value: unknown): boolean {
+  return defaults !== undefined && Object.prototype.hasOwnProperty.call(defaults, key) && defaults[key] === value;
+}
+
 /** PNG/JPEG intrinsic dimensions from a data URI header (no full decode). */
 function imageDataSize(dataUri: string): { width: number; height: number } | null {
   const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(dataUri);
@@ -204,7 +237,8 @@ export function htmlToTiptap(html: string, warnings: string[], where: string): T
       const tag = html.slice(i + 1, end);
       i = end + 1;
       const closing = tag.startsWith("/");
-      const name = (closing ? tag.slice(1) : tag).trim().toLowerCase();
+      const rawName = (closing ? tag.slice(1) : tag).trim().toLowerCase();
+      const name = /^([a-z0-9]+)/.exec(rawName)?.[1] ?? rawName;
       flush();
       if (closing) {
         const idx = openTags.map((t) => t.name).lastIndexOf(name);
@@ -231,6 +265,13 @@ export function htmlToTiptap(html: string, warnings: string[], where: string): T
         case "code":
           openTags.push({ name, addedMarks: [{ type: "textStyle", attrs: { fontFamily: "Courier New" } }] });
           warnings.push(`${where}: <code> approximated as monospace textStyle`);
+          break;
+        case "a":
+          // SlideKit's Tiptap validator only allows bold/italic/underline/textStyle
+          // marks, so a text hyperlink cannot be a mark. Plain text enters the
+          // editor; exact <a href> spans ride in the sidecar and are re-applied
+          // by fromSlideKit (see ppjsLinkSegments).
+          openTags.push({ name, addedMarks: [] });
           break;
         case "span": {
           const attrs: Record<string, unknown> = {};
@@ -402,6 +443,11 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
     if (slide.background !== deckSlide.background) {
       deckSlide.ppjsBackground = slide.background;
     }
+    // SlideKit requires a concrete background; remember which display defaults
+    // were invented so fromSlideKit does not invent fields in the .ppjs.
+    if (slide.background === undefined) {
+      deckSlide.ppjsNativeDefaults = { background: deckSlide.background };
+    }
     // .ppjs-only slide fields pass through (validator ignores unknown fields)
     for (const [k, v] of Object.entries(slide)) {
       if (k === "id" || k === "name" || k === "background" || k === "elements") continue;
@@ -425,7 +471,10 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
         locked: false,
       };
       if (deckId !== el.id) base.ppjsId = el.id;
-      if (isFiniteNumber(el.radius) && el.radius !== 0) base.ppjsRadius = el.radius;
+      // SlideKit has no per-element radius field (only the roundRect preset),
+      // so carry the exact value including the canonical default 0.
+      if (isFiniteNumber(el.radius)) base.ppjsRadius = el.radius;
+      const elNativeDefaults: Record<string, unknown> = {};
 
       if (el.type === "table" || el.type === "chart" || el.type === "media" || el.type === "svg" ||
           el.type === "connector" || el.type === "group") {
@@ -459,14 +508,17 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
             ? (doc.theme as { fontFamily: string }).fontFamily
             : "Arial";
         base.fontFamily = sanitizeFontFamily(el.fontFamily ?? themeFont, "Arial", warnings, `${where}.fontFamily`);
+        if (el.fontFamily === undefined) elNativeDefaults.fontFamily = base.fontFamily;
         if (isFiniteNumber(el.fontSize)) {
           const pt = Math.min(256, Math.max(1, round2(el.fontSize * PX_TO_PT)));
           if (round2(el.fontSize * PX_TO_PT) > 256) warnings.push(`${where}.fontSize clamped to 256pt`);
           base.fontSize = pt;
         } else {
           base.fontSize = 28;
+          elNativeDefaults.fontSize = 28;
         }
         base.color = sanitizeColor(el.color, "#202a3a", warnings, `${where}.color`);
+        if (el.color === undefined) elNativeDefaults.color = base.color;
         if (el.color !== base.color) base.ppjsColor = el.color;
         const align = el.align === "center" || el.align === "right" ? el.align : "left";
         base.align = align;
@@ -488,15 +540,28 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
       } else if (el.type === "image") {
         const src = typeof el.src === "string" ? el.src : "";
         const assetMatch = /^asset:(.+)$/.exec(src);
+        const dataUriMatch = /^data:image\/(png|jpeg);base64,/.exec(src);
+        let data: string | undefined;
+        let assetName = "";
         if (assetMatch && doc.assets && typeof doc.assets[assetMatch[1]] === "string") {
-          const data = doc.assets[assetMatch[1]];
+          data = doc.assets[assetMatch[1]];
+          assetName = assetMatch[1];
+        } else if (dataUriMatch) {
+          data = src;
+          assetName = String(el.id ?? `inline-${ei}`);
+        }
+        if (data !== undefined) {
           const dims = imageDataSize(data);
           if (dims) {
-            const aid = assetIdOf(assetMatch[1]);
-            assets[aid] = { data, width: dims.width, height: dims.height, name: assetMatch[1] };
+            const aid = assetIdOf(assetName);
+            assets[aid] = { data, width: dims.width, height: dims.height, name: assetName };
             base.assetId = aid;
             base.fit = el.fit === "contain" ? "contain" : "cover";
+            if (el.fit === undefined) elNativeDefaults.fit = base.fit;
             if (el.fit === "fill") warnings.push(`${where}.fit "fill" approximated as "cover"`);
+            // Inline data: URI sources are kept verbatim in the sidecar so
+            // fromSlideKit restores the original src instead of asset:<key>.
+            if (dataUriMatch) base.ppjsSrc = src;
           } else {
             warnings.push(`${where}.src: asset is not an embedded PNG/JPEG; element skipped`);
             return;
@@ -518,11 +583,14 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
         }
         base.fill = el.fill === "transparent" ? "transparent" : sanitizeColor(el.fill, "#5969d9", warnings, `${where}.fill`);
         if (el.fill !== base.fill) base.ppjsFill = el.fill;
+        if (el.fill === undefined) elNativeDefaults.fill = base.fill;
         base.stroke = sanitizeColor(el.stroke, "#000000", warnings, `${where}.stroke`);
         if (el.stroke !== base.stroke) base.ppjsStroke = el.stroke;
+        if (el.stroke === undefined) elNativeDefaults.stroke = base.stroke;
         const sw = isFiniteNumber(el.strokeWidth) ? el.strokeWidth : 0;
         if (sw > 30) warnings.push(`${where}.strokeWidth ${sw} clamped to 30`);
         base.strokeWidth = Math.min(30, Math.max(0, sw));
+        if (el.strokeWidth === undefined) elNativeDefaults.strokeWidth = base.strokeWidth;
       }
 
       // unknown .ppjs element fields pass through
@@ -539,6 +607,11 @@ export function toSlideKit(doc: PpjsDoc): AdapterResult<SlideKitDeck> {
       }
       if ("link" in el && el.link !== undefined) ppjsExtras.link = el.link;
       if (Object.keys(ppjsExtras).length > 0) base.ppjsExtras = ppjsExtras;
+      if (Object.keys(elNativeDefaults).length > 0) base.ppjsNativeDefaults = elNativeDefaults;
+      if (el.type === "text" && typeof el.html === "string") {
+        const links = extractLinkSegments(el.html);
+        if (links.length > 0) base.ppjsLinkSegments = links;
+      }
       void knownElKeys;
 
       deckSlide.elements.push(base);
@@ -589,9 +662,17 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
   if (doc.fonts === undefined) doc.fonts = [];
   if (doc.motionTokens === undefined) doc.motionTokens = { fast: 300, normal: 600, slow: 1200 };
 
-  // assets back-map: ppjsAsset-<key> → key
+  // assets back-map: ppjsAsset-<key> → key. Assets created only to display
+  // inline data: URI images (ppjsSrc) are not part of the .ppjs assets table.
+  const inlineAssetIds = new Set<string>();
+  for (const s of deck.slides) {
+    for (const el of s.elements) {
+      if (typeof el.ppjsSrc === "string" && typeof el.assetId === "string") inlineAssetIds.add(el.assetId);
+    }
+  }
   const ppjsAssets: Record<string, string> = {};
   for (const [aid, asset] of Object.entries(deck.assets ?? {})) {
+    if (inlineAssetIds.has(aid)) continue;
     const key = aid.startsWith("ppjsAsset-") ? aid.slice("ppjsAsset-".length) : aid;
     ppjsAssets[key] = asset.data;
   }
@@ -600,15 +681,18 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
 
   deck.slides.forEach((slide, si) => {
     const usedElIds = new Set<string>();
+    const slideDefaults = (slide.ppjsNativeDefaults && typeof slide.ppjsNativeDefaults === "object"
+      ? slide.ppjsNativeDefaults : undefined) as Record<string, unknown> | undefined;
+    const slideBackground = typeof slide.ppjsBackground === "string" ? slide.ppjsBackground : slide.background;
     const ppjsSlide: Slide = {
       id: typeof slide.ppjsId === "string" ? slide.ppjsId : slide.id,
       name: slide.name,
-      background: typeof slide.ppjsBackground === "string" ? slide.ppjsBackground : slide.background,
+      background: slideBackground,
       elements: [],
       steps: [],
     };
     for (const [k, v] of Object.entries(slide)) {
-      if (["id", "name", "background", "elements", "ppjsId", "ppjsBackground"].includes(k)) continue;
+      if (["id", "name", "background", "elements", "ppjsId", "ppjsBackground", "ppjsNativeDefaults"].includes(k)) continue;
       if (k === "steps" && Array.isArray(v)) {
         ppjsSlide.steps = v as Slide["steps"];
         continue;
@@ -616,10 +700,25 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
       if (k === "ppjsExtras") continue;
       ppjsSlide[k] = v;
     }
+    // Do not invent fields the source .ppjs never had; if the user changed the
+    // background in the editor, slideBackground differs from the default and
+    // is kept as a real edit.
+    const slideOut = ppjsSlide as unknown as Record<string, unknown>;
+    if (slide.ppjsBackground === undefined && isInheritedDefault(slideDefaults, "background", slideBackground)) {
+      delete slideOut.background;
+    }
+    if (!Array.isArray(slide.steps)) delete slideOut.steps;
 
     slide.elements.forEach((el, ei) => {
       const where = `slides[${si}].elements[${ei}]`;
       const extras = (el.ppjsExtras ?? {}) as Record<string, unknown>;
+      const nativeDefaults = (el.ppjsNativeDefaults && typeof el.ppjsNativeDefaults === "object"
+        ? el.ppjsNativeDefaults : undefined) as Record<string, unknown> | undefined;
+      const keep = (key: string, value: unknown): unknown =>
+        isInheritedDefault(nativeDefaults, key, value) ? undefined : value;
+      const setKeep = (key: string, value: unknown): void => {
+        if (value !== undefined) pe[key] = value;
+      };
       const pe: Record<string, unknown> = {
         id: typeof el.ppjsId === "string" ? el.ppjsId : el.id,
         type: el.type,
@@ -631,8 +730,7 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
         opacity: el.opacity ?? 1,
       };
       usedElIds.add(String(pe.id));
-      if (typeof el.ppjsRadius === "number") pe.radius = el.ppjsRadius;
-      else if (isFiniteNumber(el.radius)) pe.radius = el.radius;
+      pe.radius = typeof el.ppjsRadius === "number" ? el.ppjsRadius : isFiniteNumber(el.radius) ? el.radius : 0;
 
       // PATH B restore: placeholder shape → original extended element
       const ppjsType = (el as { ppjsType?: unknown }).ppjsType;
@@ -676,17 +774,16 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
       }
 
       if (el.type === "text") {
-        pe.html = tiptapToHtml(el.content as TiptapNode, warnings, `${where}.content`);
-        // only carry an explicit fontFamily when it differs from the theme
-        // font (toSlideKit falls back to the theme font, so emitting it here
-        // would invent a field the source document never had)
-        const themeFont0 =
-          sidecar.theme && typeof (sidecar.theme as { fontFamily?: unknown }).fontFamily === "string"
-            ? (sidecar.theme as { fontFamily: string }).fontFamily
-            : "Arial";
-        pe.fontFamily = typeof el.fontFamily === "string" && el.fontFamily !== themeFont0 ? el.fontFamily : undefined;
-        pe.fontSize = isFiniteNumber(el.fontSize) ? round2(el.fontSize * PT_TO_PX) : undefined;
-        pe.color = typeof el.ppjsColor === "string" ? el.ppjsColor : el.color;
+        let html = tiptapToHtml(el.content as TiptapNode, warnings, `${where}.content`);
+        if (Array.isArray(el.ppjsLinkSegments)) html = restoreLinkSegments(html, el.ppjsLinkSegments as LinkSegment[]);
+        pe.html = html;
+        // Native display defaults invented by toSlideKit are omitted unless the
+        // user changed them in the editor (checked via ppjsNativeDefaults).
+        setKeep("fontFamily", keep("fontFamily", typeof el.fontFamily === "string" ? el.fontFamily : undefined));
+        // nativeDefaults.fontSize is stored in SlideKit pt; compare before px conversion
+        setKeep("fontSize", isFiniteNumber(el.fontSize) && !isInheritedDefault(nativeDefaults, "fontSize", el.fontSize)
+          ? round2(el.fontSize * PT_TO_PX) : undefined);
+        setKeep("color", typeof el.ppjsColor === "string" ? el.ppjsColor : keep("color", el.color));
         // align: prefer paragraph attrs, else element-level
         const p0 = (el.content as TiptapNode | undefined)?.content?.[0];
         const align = (p0?.attrs?.textAlign as string | undefined) ?? el.align;
@@ -698,13 +795,13 @@ export function fromSlideKit(deck: SlideKitDeck): AdapterResult<PpjsDoc> {
       } else if (el.type === "image") {
         const aid = typeof el.assetId === "string" ? el.assetId : "";
         const key = aid.startsWith("ppjsAsset-") ? aid.slice("ppjsAsset-".length) : aid;
-        pe.src = `asset:${key}`;
-        pe.fit = el.fit === "contain" ? "contain" : "cover";
+        pe.src = typeof el.ppjsSrc === "string" ? el.ppjsSrc : `asset:${key}`;
+        setKeep("fit", keep("fit", el.fit === "contain" ? "contain" : "cover"));
       } else if (el.type === "shape") {
         pe.shape = el.shape === "ellipse" ? "ellipse" : el.shape === "line" ? "line" : "rect";
-        pe.fill = typeof el.ppjsFill === "string" ? el.ppjsFill : el.fill;
-        pe.stroke = typeof el.ppjsStroke === "string" ? el.ppjsStroke : el.stroke;
-        pe.strokeWidth = isFiniteNumber(el.strokeWidth) ? el.strokeWidth : 0;
+        setKeep("fill", typeof el.ppjsFill === "string" ? el.ppjsFill : keep("fill", el.fill));
+        setKeep("stroke", typeof el.ppjsStroke === "string" ? el.ppjsStroke : keep("stroke", el.stroke));
+        setKeep("strokeWidth", keep("strokeWidth", isFiniteNumber(el.strokeWidth) ? el.strokeWidth : 0));
       }
 
       for (const [k, v] of Object.entries(extras)) {
