@@ -18,6 +18,9 @@ import { PresentController } from "./presentController";
 import { getThemeStore, type ThemeStore } from "../theme/themeStore";
 import { ThemePanel } from "../theme/ThemePanel";
 import { UpdateBadge } from "./UpdateBadge";
+import { Ribbon, RIBBON_TABS, type RibbonCtx, type TaskTab } from "./Ribbon";
+import { Backstage } from "./Backstage";
+import { hasSkLabel, hasSkMenu, clickSkLabel, clickSkMenu, readSkZoom, setSkZoom, fitSkZoom } from "./skCommands";
 import { webShellPort, WEB_CAPABILITIES, type ShellCapabilities, type ShellPort,
   type RecentEntry, type FontInfo, type EmbeddedFont } from "../shell/port";
 
@@ -86,7 +89,8 @@ export function App() {
   useEffect(() => {
     const store = themeStoreRef.current!;
     store.start();
-    return () => store.stop();
+    const off = store.subscribe(() => setThemeTick((t) => t + 1));
+    return () => { off(); store.stop(); };
   }, []);
   // Popover dismissal: Esc or click/tap outside the anchor.
   useEffect(() => {
@@ -127,6 +131,21 @@ export function App() {
   const [ratio, setRatio] = useState<Ratio>("16:9");
   const [customWH, setCustomWH] = useState("2880x2160");
   const [uiTick, setUiTick] = useState(0);
+  // v0.5.0-patch: PowerPoint-style host chrome state (UI only, zero kernel change)
+  const [activeTab, setActiveTab] = useState("home");
+  const [backstageOpen, setBackstageOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(true);
+  const [taskTab, setTaskTab] = useState<TaskTab>("props");
+  const [taskWidth, setTaskWidth] = useState(300);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const [zoomPct, setZoomPct] = useState(100);
+  const [themeTick, setThemeTick] = useState(0);
+  const skRoot = () => containerRef.current?.querySelector<HTMLElement>(".slidekit") ?? null;
+  // Keep host status bar zoom indicator in sync with SlideKit's own slider.
+  useEffect(() => {
+    setZoomPct(readSkZoom(skRoot()));
+  }, [uiTick]);
   const snapRef = useRef<EditorSnap>({ selected: [], slide: undefined, doc: null });
 
   // --- v0.3.0 animation wiring ---
@@ -250,7 +269,9 @@ export function App() {
     const editor = (createEditor as unknown as (c: HTMLElement, o?: unknown) => EditorHandle)(containerRef.current, {
       document: deck,
       locale: "zh-CN",
-      ui: { toolbar: true, thumbnails: true, inspector: true },
+      // Host chrome owns the tabs/Ribbon/status bar; SlideKit keeps its
+      // thumbnail pane (same-source rendering) and the editing canvas.
+      ui: { toolbar: false, thumbnails: true, inspector: false },
     });
     editorRef.current = editor;
     lastDeckRef.current = deck;
@@ -661,88 +682,286 @@ export function App() {
     void engineRef.current.previewStep(groupIndex);
   }, [deckToMergedDoc]);
 
+  // --- v0.5.0-patch host chrome commands (all delegate to real existing logic) ---
+  const onSaveAs = () => {
+    void (async () => {
+      const doc = deckToMergedDoc();
+      const name = `${(doc?.title || "未命名").replace(/[\\/:*?"<>|]/g, "_")}.ppjs`;
+      let target: string;
+      if (caps.desktop) {
+        const picked = await shellRef.current.pickSavePath(name);
+        if (!picked) return setStatus("已取消另存");
+        target = picked;
+      } else {
+        target = name;
+      }
+      await saveToPath(target);
+    })();
+  };
+  const onNewSlide = () => clickSkLabel(skRoot(), "新建页面", ".sk-tools");
+  const onFit = () => fitSkZoom(skRoot());
+  const onToggleThumbnails = () => clickSkLabel(skRoot(), "切换页面栏", ".sk-tools");
+  const onCopy = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(
+      () => setStatus("导出命令已复制到剪贴板"),
+      () => setStatus("复制失败，请手动选择命令"),
+    );
+  };
+  const ribbonCtx: RibbonCtx = {
+    onNew, onOpen, onSave, onPresent,
+    onUndo: () => editorRef.current?.undo(),
+    onRedo: () => editorRef.current?.redo(),
+    onNewSlide,
+    hasSk: (label, scope) => hasSkLabel(skRoot(), label, scope),
+    hasSkMenu: (menu, item) => hasSkMenu(skRoot(), menu, item),
+    onSk: (label, scope) => clickSkLabel(skRoot(), label, scope),
+    onSkMenu: (menu, item) => clickSkMenu(skRoot(), menu, item),
+    onRatio: onSwitchRatio,
+    onBackstage: () => setBackstageOpen(true),
+    onOpenTask: (tab) => { setTaskTab(tab); setTaskOpen(true); },
+    onPreviewAnim: () => onPreview(0),
+    onFit,
+    onTheme: () => setThemeOpen(true),
+    onToggleThumbnails,
+    onHelp: () => setHelpOpen(true),
+    canUndo: true,
+    canRedo: true,
+    canNewSlide: hasSkLabel(skRoot(), "新建页面", ".sk-tools"),
+    canFit: !!skRoot()?.querySelector(".sk-zoom-label"),
+    canToggleThumbnails: hasSkLabel(skRoot(), "切换页面栏", ".sk-tools"),
+    capsDesktop: caps.desktop,
+  };
+
+  // PowerPoint shortcut mental model: Ctrl+N/O/S/Shift+S/Z/Y/M, F5, Esc.
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      const mod = ev.ctrlKey || ev.metaKey;
+      const k = ev.key.toLowerCase();
+      if (mod && k === "n") { ev.preventDefault(); onNew(); }
+      else if (mod && k === "o") { ev.preventDefault(); onOpen(); }
+      else if (mod && ev.shiftKey && k === "s") { ev.preventDefault(); onSaveAs(); }
+      else if (mod && k === "s") { ev.preventDefault(); onSave(); }
+      else if (mod && k === "z") { ev.preventDefault(); editorRef.current?.undo(); }
+      else if (mod && k === "y") { ev.preventDefault(); editorRef.current?.redo(); }
+      else if (mod && k === "m") { ev.preventDefault(); onNewSlide(); }
+      else if (ev.key === "F5") { ev.preventDefault(); void onPresent(); }
+      else if (ev.key === "Escape") {
+        if (backstageOpen) setBackstageOpen(false);
+        if (helpOpen) setHelpOpen(false);
+        if (ctxMenu) setCtxMenu(null);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
+  // Dismiss context menu on outside click.
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const off = () => setCtxMenu(null);
+    document.addEventListener("pointerdown", off, true);
+    return () => document.removeEventListener("pointerdown", off, true);
+  }, [ctxMenu]);
+
+  const startTaskResize = (ev: React.PointerEvent) => {
+    ev.preventDefault();
+    const startX = ev.clientX;
+    const startW = taskWidth;
+    const move = (e: PointerEvent) => setTaskWidth(Math.max(260, Math.min(480, startW - (e.clientX - startX))));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  const slides = snapRef.current.doc?.slides ?? [];
+  const curPage = Math.max(1, slides.findIndex((s) => String(s.id) === currentSlideIdRef.current) + 1);
+  const totalPages = slides.length || 1;
+  const themeState = themeStoreRef.current!.getState();
+  const themeLabel = `${themeState.skin === "glass" ? "玻璃" : "橙实色"} / ${themeStoreRef.current!.getResolvedMode() === "dark" ? "深色" : "浅色"}`;
+  void themeTick;
+  const exportCommand = `npx tsx scripts/export.ts <your-file>.ppjs <out-dir>`;
+  const ctxItems: Array<{ label: string; run: () => void; disabled?: boolean }> = [
+    { label: "新建页面 (Ctrl+M)", run: () => { onNewSlide(); } },
+    { label: "插入文本框", run: () => { ribbonCtx.onSk("文字", ".sk-tools"); }, disabled: !hasSkLabel(skRoot(), "文字", ".sk-tools") },
+    { label: "插入图片", run: () => { ribbonCtx.onSk("图片", ".sk-tools"); }, disabled: !hasSkLabel(skRoot(), "图片", ".sk-tools") },
+    { label: "插入矩形", run: () => { ribbonCtx.onSkMenu("形状", "矩形"); }, disabled: !hasSkMenu(skRoot(), "形状", "矩形") },
+    { label: "撤销 (Ctrl+Z)", run: () => editorRef.current?.undo() },
+    { label: "重做 (Ctrl+Y)", run: () => editorRef.current?.redo() },
+    { label: "属性面板", run: () => { setTaskTab("props"); setTaskOpen(true); } },
+    { label: "动画窗格", run: () => { setTaskTab("anim"); setTaskOpen(true); } },
+  ];
+
   return (
     <div className="sp-app">
       <header className="sp-topbar sp-ui sp-glass">
-        <strong className="sp-brand">SPower · .ppjs 编辑器</strong>
-        <button onClick={onNew}>新建</button>
-        <select value={ratio} onChange={(e) => onSwitchRatio(e.target.value as Ratio)}>
-          <option value="16:9">16:9（4K 基准 3840×2160）</option>
-          <option value="4:3">4:3（4K 基准 2880×2160）</option>
-          <option value="custom">custom</option>
-        </select>
-        {ratio === "custom" && (
-          <>
-            <input value={customWH} onChange={(e) => setCustomWH(e.target.value)} style={{ width: 120 }} placeholder="宽x高" />
-            <button onClick={onApplyCustom}>应用</button>
-          </>
+        {/* Quick Access Toolbar + title bar (v0.5.0 version/update/theme position kept) */}
+        <div className="sp-qat-row">
+          <strong className="sp-brand">SPower</strong>
+          <button onClick={onNew} title="新建 (Ctrl+N)">新建</button>
+          <button onClick={onOpen} title="打开 .ppjs (Ctrl+O)">打开</button>
+          <button onClick={onSave} title="保存 .ppjs (Ctrl+S)">保存</button>
+          <button onClick={onReopen} title="重开（deck → .ppjs → deck 往返）">重开</button>
+          <span className="sp-qat-sep" aria-hidden="true" />
+          <button onClick={() => editorRef.current?.undo()} title="撤销 (Ctrl+Z)">撤销</button>
+          <button onClick={() => editorRef.current?.redo()} title="重做 (Ctrl+Y)">重做</button>
+          <button onClick={() => void onPresent()} title="放映 (F5，Esc 退出)">放映</button>
+          {draftNotice && (
+            <button onClick={() => void (async () => {
+              const text = await shellRef.current.loadDraft();
+              if (!text) return;
+              try {
+                const doc = parseCanon(text);
+                loadPpjsIntoEditor(doc, "已恢复草稿");
+                setDraftNotice(null);
+              } catch (e) { setStatus(`草稿损坏：${(e as Error).message}`); }
+            })()}>{draftNotice}</button>
+          )}
+          <span className="sp-status" title={status}>{status}</span>
+          <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
+          {caps.desktop && <UpdateBadge caps={caps} port={shellRef.current} onStatus={setStatus} />}
+          <span className="sp-theme-anchor" ref={themeAnchorRef}>
+            <button
+              className="sp-theme-btn"
+              onClick={() => setThemeOpen((o) => !o)}
+              aria-haspopup="dialog"
+              aria-expanded={themeOpen}
+              aria-label="外观设置"
+              title="外观：皮肤 / 浅深模式"
+            >
+              <span className="sp-theme-dot" aria-hidden="true" />
+              ◐ 外观
+            </button>
+            {themeOpen && <ThemePanel store={themeStoreRef.current} onClose={() => setThemeOpen(false)} />}
+          </span>
+        </div>
+        {/* PowerPoint-style tab row */}
+        <nav className="sp-tabrow" role="tablist" aria-label="功能选项卡">
+          {RIBBON_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.backstage ? backstageOpen : (!backstageOpen && activeTab === t.id)}
+              className={t.backstage ? (backstageOpen ? "sp-tab sp-active" : "sp-tab") : (!backstageOpen && activeTab === t.id ? "sp-tab sp-active" : "sp-tab")}
+              onClick={() => {
+                if (t.backstage) { setBackstageOpen(true); return; }
+                setBackstageOpen(false);
+                setActiveTab(t.id);
+              }}
+            >{t.label}</button>
+          ))}
+        </nav>
+        {/* Ribbon groups for the active tab */}
+        {!backstageOpen && <Ribbon tab={activeTab} ctx={ribbonCtx} />}
+        {!backstageOpen && activeTab === "design" && ratio === "custom" && (
+          <div className="sp-ribbon-extra">
+            <label>自定义尺寸（宽x高） <input value={customWH} onChange={(e) => setCustomWH(e.target.value)} placeholder="2880x2160" /></label>
+            <button onClick={onApplyCustom}>应用尺寸</button>
+          </div>
         )}
-        <button onClick={onOpen}>打开 .ppjs</button>
-        <button onClick={onSave}>保存 .ppjs</button>
-        <button onClick={onReopen}>重开</button>
-        {caps.desktop && recent.length > 0 && (
-          <select
-            aria-label="最近文件"
-            value=""
-            onChange={(e) => { if (e.target.value) void openPath(e.target.value); }}
-          >
-            <option value="">最近文件…</option>
-            {recent.map((r) => <option key={r.path} value={r.path}>{r.title} · {r.path.split(/[\\/]/).pop()}</option>)}
-          </select>
-        )}
-        {draftNotice && (
-          <button onClick={() => void (async () => {
-            const text = await shellRef.current.loadDraft();
-            if (!text) return;
-            try {
-              const doc = parseCanon(text);
-              loadPpjsIntoEditor(doc, "已恢复草稿");
-              setDraftNotice(null);
-            } catch (e) { setStatus(`草稿损坏：${(e as Error).message}`); }
-          })()}>{draftNotice}</button>
-        )}
-        <button onClick={() => void onPresent()}>演示（Esc 退出）</button>
-        <span className="sp-status" title={status}>{status}</span>
-        <span className="sp-version" title="spower 版本号">v{APP_VERSION}</span>
-        {caps.desktop && <UpdateBadge caps={caps} port={shellRef.current} onStatus={setStatus} />}
-        <span className="sp-theme-anchor" ref={themeAnchorRef}>
-          <button
-            className="sp-theme-btn"
-            onClick={() => setThemeOpen((o) => !o)}
-            aria-haspopup="dialog"
-            aria-expanded={themeOpen}
-            aria-label="外观设置"
-            title="外观：皮肤 / 浅深模式"
-          >
-            <span className="sp-theme-dot" aria-hidden="true" />
-            ◐ 外观
-          </button>
-          {themeOpen && <ThemePanel store={themeStoreRef.current} onClose={() => setThemeOpen(false)} />}
-        </span>
       </header>
-      <div ref={containerRef} className="sp-editor" />
-      <AnimationPane
-        slide={snapRef.current.slide as never}
-        steps={animHistRef.current.getSteps(currentSlideIdRef.current)}
-        selectedIds={snapRef.current.selected}
-        hist={animHistRef.current}
-        tick={uiTick}
-        onPreview={onPreview}
-        onUpdateSlide={(id, patch) => editorRef.current?.updateSlide(id, patch)}
-        motionTokens={docMotionRef.current.tokens}
-        onMotionTokens={(tokens) => {
-          docMotionRef.current.tokens = tokens;
-          setUiTick((t) => t + 1);
-        }}
-      />
-      <Inspector
-        snap={snapRef.current}
-        updateElement={editorRef.current?.updateElement}
-        tick={uiTick}
-        fonts={[...installedFonts.map((f) => f.family), ...embeddedFonts.map((f) => f.family)]}
-        canImportFont={caps.desktop}
-        onImportFont={onImportFont}
-      />
+      <div className="sp-workbench">
+        <div
+          ref={containerRef}
+          className="sp-editor"
+          onContextMenu={(ev) => {
+            ev.preventDefault();
+            setCtxMenu({ x: Math.min(ev.clientX, window.innerWidth - 230), y: Math.min(ev.clientY, window.innerHeight - 320) });
+          }}
+        />
+        {taskOpen && (
+          <aside className="sp-taskpane sp-ui sp-glass" style={{ width: taskWidth }} aria-label="任务窗格">
+            <div className="sp-taskpane-resizer" onPointerDown={startTaskResize} title="拖拽调整宽度" role="separator" aria-orientation="vertical" />
+            <div className="sp-taskpane-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={taskTab === "props"} className={taskTab === "props" ? "sp-active" : ""} onClick={() => setTaskTab("props")}>属性</button>
+              <button type="button" role="tab" aria-selected={taskTab === "anim"} className={taskTab === "anim" ? "sp-active" : ""} onClick={() => setTaskTab("anim")}>动画</button>
+              <button type="button" className="sp-taskpane-close" onClick={() => setTaskOpen(false)} title="关闭任务窗格">✕</button>
+            </div>
+            <div className="sp-taskpane-body">
+              <div hidden={taskTab !== "props"}>
+                <Inspector
+                  snap={snapRef.current}
+                  updateElement={editorRef.current?.updateElement}
+                  tick={uiTick}
+                  fonts={[...installedFonts.map((f) => f.family), ...embeddedFonts.map((f) => f.family)]}
+                  canImportFont={caps.desktop}
+                  onImportFont={onImportFont}
+                />
+              </div>
+              <div hidden={taskTab !== "anim"}>
+                <AnimationPane
+                  slide={snapRef.current.slide as never}
+                  steps={animHistRef.current.getSteps(currentSlideIdRef.current)}
+                  selectedIds={snapRef.current.selected}
+                  hist={animHistRef.current}
+                  tick={uiTick}
+                  onPreview={onPreview}
+                  onUpdateSlide={(id, patch) => editorRef.current?.updateSlide(id, patch)}
+                  motionTokens={docMotionRef.current.tokens}
+                  onMotionTokens={(tokens) => {
+                    docMotionRef.current.tokens = tokens;
+                    setUiTick((t) => t + 1);
+                  }}
+                />
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+      <footer className="sp-statusbar sp-ui" aria-label="状态栏">
+        <span className="sp-status-page">第 {curPage} / {totalPages} 页</span>
+        <span>比例 {ratio}</span>
+        <label className="sp-status-zoom">缩放
+          <input type="range" min={10} max={200} step={5} value={zoomPct}
+            aria-label="画布缩放"
+            onChange={(e) => setZoomPct(setSkZoom(skRoot(), Number(e.target.value)))} />
+          {zoomPct}%
+        </label>
+        <span className="sp-status-save">{dirtyRef.current ? "● 未保存" : "✓ 已保存"}</span>
+        <span className="sp-status-msg" title={status}>{status}</span>
+        <button onClick={() => setTaskOpen((o) => !o)} title="显示/关闭右侧任务窗格">{taskOpen ? "隐藏任务窗格" : "显示任务窗格"}</button>
+        <span className="sp-status-theme" title="当前主题模式（仅存 localStorage）">◐ {themeLabel}</span>
+      </footer>
+      {backstageOpen && (
+        <Backstage
+          version={APP_VERSION}
+          capsDesktop={caps.desktop}
+          recent={recent}
+          exportCommand={exportCommand}
+          onClose={() => setBackstageOpen(false)}
+          onNew={onNew}
+          onOpen={onOpen}
+          onSave={onSave}
+          onSaveAs={onSaveAs}
+          onOpenRecent={(p) => void openPath(p)}
+          onCopy={onCopy}
+        />
+      )}
+      {helpOpen && (
+        <div className="sp-modal-backdrop" role="dialog" aria-modal="true" aria-label="快捷键与说明" onClick={() => setHelpOpen(false)}>
+          <div className="sp-modal sp-help-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>快捷键与能力边界</h3>
+            <p>
+              Ctrl+N 新建 · Ctrl+O 打开 · Ctrl+S 保存 · Ctrl+Shift+S 另存为 · Ctrl+Z/Y 撤销重做 ·
+              Ctrl+M 新页面 · F5 放映 · Esc 退出放映/关闭弹窗。右侧任务窗格可在「属性 / 动画」间切换，
+              未实现的功能按钮均已禁用并附「尚未实现」提示。
+            </p>
+            <div className="sp-modal-actions"><button onClick={() => setHelpOpen(false)}>知道了</button></div>
+          </div>
+        </div>
+      )}
+      {ctxMenu && (
+        <div className="sp-context-menu sp-ui sp-glass" style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu">
+          {ctxItems.map((it) => (
+            <button key={it.label} type="button" role="menuitem" disabled={it.disabled} onClick={() => { it.run(); setCtxMenu(null); }}>{it.label}</button>
+          ))}
+        </div>
+      )}
       {closeAsk && (
         <div className="sp-modal-backdrop" role="dialog" aria-modal="true" aria-label="保存并关闭">
           <div className="sp-modal">

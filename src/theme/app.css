@@ -27,8 +27,8 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  gap: 8px;
-  padding: 10px;
+  gap: 4px;
+  padding: 6px;
   box-sizing: border-box;
   background: var(--sp-env-bg);
   color: var(--sp-text);
@@ -76,20 +76,21 @@ body {
 .sp-topbar {
   position: relative;
   /* own stacking context above the editor (SlideKit uses isolation:isolate),
-     so the settings popover always paints above .sk-tools */
+     so the settings popover always paints above the canvas */
   z-index: 40;
   display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 6px 12px;
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 10px 0;
   border: 1px solid var(--sp-border);
   border-radius: 12px;
   background: var(--sp-surface);
+  flex-shrink: 0;
 }
 
 .sp-brand {
   font-weight: 700;
+  margin-right: 4px;
 }
 
 .sp-status {
@@ -100,7 +101,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 46%;
+  max-width: 26%;
 }
 
 .sp-version {
@@ -110,16 +111,344 @@ body {
   padding: 0 2px;
 }
 
+/* --- v0.5.0-patch PowerPoint-style host chrome --------------------------- */
+
+.sp-qat-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  flex-wrap: nowrap;
+}
+
+.sp-qat-row button {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+.sp-qat-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--sp-border);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.sp-tabrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  border-bottom: 1px solid var(--sp-border);
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.sp-tabrow .sp-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--sp-text-muted);
+}
+
+.sp-tabrow .sp-tab:hover:not(:disabled) {
+  background: var(--sp-surface-2);
+  color: var(--sp-text);
+}
+
+.sp-tabrow .sp-tab.sp-active {
+  color: var(--sp-accent-solid);
+  border-bottom-color: var(--sp-accent-solid);
+  background: var(--sp-surface-2);
+  font-weight: 600;
+}
+
+.sp-ribbon-groups {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 62px;
+  padding: 4px 0 2px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.sp-ribbon-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2px 12px 0;
+  border-right: 1px solid var(--sp-border-subtle);
+  flex-shrink: 0;
+}
+
+.sp-ribbon-group:last-child { border-right: 0; }
+
+.sp-ribbon-commands {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.sp-ribbon-cmd {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.sp-ribbon-cmd:disabled {
+  color: var(--sp-text-muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sp-ribbon-group-label {
+  font-size: 10px;
+  color: var(--sp-text-muted);
+  text-align: center;
+  padding-top: 3px;
+}
+
+.sp-ribbon-extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0 6px;
+  font-size: 11px;
+  color: var(--sp-text-muted);
+}
+
+.sp-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  position: relative;
+}
+
 /* editing canvas: always a solid surface, never glass */
 .sp-editor {
   flex: 1;
-  min-height: 420px;
-  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  width: auto;
   overflow: hidden;
   border: 1px solid var(--sp-border-subtle);
-  border-radius: 10px;
+  border-radius: 10px 0 0 10px;
   background: var(--sp-bg);
 }
+
+/* Right task pane: tabbed Inspector + AnimationPane, resizable / closable */
+.sp-taskpane {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--sp-border);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  background: var(--sp-surface);
+  z-index: 5;
+}
+
+.sp-taskpane-resizer {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 10;
+}
+
+.sp-taskpane-resizer:hover { background: var(--sp-accent); opacity: 0.35; }
+
+.sp-taskpane-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--sp-border-subtle);
+  flex-shrink: 0;
+}
+
+.sp-taskpane-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--sp-text-muted);
+}
+
+.sp-taskpane-tabs button.sp-active {
+  color: var(--sp-accent-solid);
+  border-bottom-color: var(--sp-accent-solid);
+  font-weight: 600;
+}
+
+.sp-taskpane-tabs .sp-taskpane-close { margin-left: auto; padding: 2px 6px; }
+
+.sp-taskpane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sp-taskpane-body > [hidden] { display: none !important; }
+
+.sp-taskpane .sp-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sp-taskpane .sp-inspector-panel {
+  flex-direction: column;
+  align-items: stretch;
+  row-gap: 8px;
+}
+
+/* Status bar: page count / ratio / zoom / save state / theme indicator */
+.sp-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 28px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--sp-text-muted);
+  border-top: 1px solid var(--sp-border-subtle);
+}
+
+.sp-statusbar button {
+  font-size: 11px;
+  padding: 1px 7px;
+}
+
+.sp-status-zoom { display: inline-flex; align-items: center; gap: 5px; }
+.sp-status-zoom input[type="range"] { width: 90px; accent-color: var(--sp-accent-solid); }
+.sp-status-msg { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34%; }
+.sp-status-theme { flex-shrink: 0; }
+
+/* Backstage ("文件" 页) */
+.sp-backstage {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  background: var(--sp-bg);
+  color: var(--sp-text);
+}
+
+.sp-backstage-nav {
+  width: 196px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 16px 10px;
+  border-right: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+}
+
+.sp-backstage-nav button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--sp-text);
+}
+
+.sp-backstage-nav button:hover { background: var(--sp-surface-2); }
+.sp-backstage-nav button.sp-active { background: var(--sp-selected); color: var(--sp-accent-solid); font-weight: 600; }
+.sp-backstage-nav .sp-backstage-back { margin-bottom: 12px; color: var(--sp-text-muted); }
+
+.sp-backstage-body { flex: 1; overflow: auto; padding: 28px 40px; }
+.sp-backstage-body h2 { margin: 0 0 18px; font-size: 20px; }
+.sp-backstage-card { max-width: 680px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; font-size: 13px; }
+.sp-backstage-card p { margin: 0; }
+.sp-backstage-card .sp-muted { color: var(--sp-text-muted); font-size: 12px; }
+.sp-backstage-card .sp-primary { background: var(--sp-accent-solid); color: var(--sp-on-accent); }
+.sp-backstage-tiles { display: flex; flex-wrap: wrap; gap: 12px; }
+.sp-backstage-tiles button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  width: 220px;
+  padding: 16px;
+  border: 1px solid var(--sp-border);
+  border-radius: 10px;
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  text-align: left;
+}
+.sp-backstage-tiles button span { font-size: 11px; color: var(--sp-text-muted); }
+.sp-export-grid { display: flex; gap: 10px; width: 100%; }
+.sp-export-grid > div {
+  flex: 1; display: flex; flex-direction: column; gap: 4px;
+  padding: 12px; border: 1px solid var(--sp-border); border-radius: 8px; background: var(--sp-surface);
+}
+.sp-export-grid span { font-size: 11px; color: var(--sp-text-muted); }
+.sp-field-label { font-size: 11px; color: var(--sp-text-muted); }
+.sp-cmd-row { display: flex; gap: 8px; align-items: center; width: 100%; }
+.sp-cmd-row code {
+  flex: 1; padding: 8px 10px; border: 1px solid var(--sp-border); border-radius: 8px;
+  background: var(--sp-surface-2); font-size: 12px; overflow-x: auto;
+}
+.sp-recent-list { list-style: none; margin: 0; padding: 0; width: 100%; }
+.sp-recent-list button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; padding: 9px 12px; border: 1px solid var(--sp-border-subtle);
+  border-radius: 8px; background: var(--sp-surface); color: var(--sp-text); text-align: left;
+}
+.sp-recent-list span { font-size: 11px; color: var(--sp-text-muted); }
+
+/* Right-click context menu */
+.sp-context-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--sp-border);
+  border-radius: 10px;
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--sp-gray-12) 24%, transparent);
+}
+.sp-context-menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--sp-text);
+}
+.sp-context-menu button:hover:not(:disabled) { background: var(--sp-surface-3); }
+.sp-context-menu button:disabled { opacity: 0.45; cursor: default; }
+.sp-help-modal { max-width: 520px; }
+
+/* Hide vendor chrome: host owns tabs/Ribbon/status; keep thumbnails + canvas.
+   Zoom slider stays mounted (hidden) so host status bar can drive real setZoom. */
+.slidekit .sk-status { display: none !important; }
+.slidekit .sk-main { grid-template-columns: 216px minmax(0, 1fr) !important; }
+.slidekit.sk-hide-thumbnails .sk-main { grid-template-columns: minmax(0, 1fr) !important; }
+.slidekit .sk-thumbnails { border-radius: 10px 0 0 10px; }
 
 /* bottom panels (animation pane / inspector): solid by default */
 .sp-panel {
