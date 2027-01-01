@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Tauri 2 薄壳 + 软件本体更新入口（桌面通道）。**无 `.ppjs` schema 变更、主题偏好不进 `.ppjs`、exportBehavior 本轮不兑现（v0.6.0 按 native → approximated → json-only 顺序）、Skill 文档包仍压到 v0.9.0。**
+
+### Added
+
+- **双目标构建**：`src-tauri/`（Tauri 2.13.1）+ 窄 port `/src/shell/`；TS 内核（model/validate/canon/diff/anim/adapter/export/app 主界面）**零 Tauri import**，Tauri API 只在 `desktopPort.ts` 动态 import，纯 Web dev server / build 与桌面壳共用同一份 `dist`。
+- **安装器与便携版**：`installMode: passive`、`bundle.createUpdaterArtifacts: true`、`.ppjs` 文件关联、CSP `connect-src` 含 GitHub release 资产域名；Cargo feature `portable` 不注册 updater 插件并使用独立 capability，前端显示 Releases 链接，不假装可自动更新。
+- **文件生命周期与字体**：单实例双击 `take_startup_file`（坏文件回首页提示）、三段保存链（前端校验 → 渲染/编译校验 → 临时文件原子替换 `MoveFileExW` + 写后读回比对，原地覆写优先、降级另存）、草稿 / 最近文件 / 版本快照 / 关闭三选一；真实系统字体枚举（sfnt `name` 表）+ 显式内嵌到 `.ppjs` `assets`（data URI，法律与体积由用户确认）+ 不存在字体回退写回；离线硬阻断更新。
+- **软件本体更新入口**：`idle → checking → up-to-date / available → downloading → ready-to-restart → error` 六态；标题栏版本号旁徽标，挂载检查 + 6 小时轮询；`check() → downloadAndInstall() → relaunch()`，进度仅累加 `event.data.chunkLength`，Update 对象存 port 实例避免 stale closure；首版 404 友好提示、错误可重试、默认按需检查可关；裸 GET 静态 `latest.json`，不带任何标识符、绝不上传文档或用户信息；版本只升不降（回滚 = 发更高版本把代码退回去）。
+- **CI 发布流水线**：`.github/workflows/release.yml` tag `v*` 触发，`tauri-action@v0` + `TAURI_SIGNING_PRIVATE_KEY` Secret，规范化 `spower-setup.exe` / `spower.msi` 及 `.sig`，`jq -n` 生成 `latest.json` 并 `gh release upload`；公钥在 `tauri.conf.json`，私钥永不进仓库。
+
+### Changed / Invariants
+
+- 批准范围内的 Tauri 依赖：`@tauri-apps/cli`、`@tauri-apps/api`、`plugin-updater`、`plugin-process`、`plugin-dialog`、`plugin-fs` 及对应 Rust 插件；未引入无关依赖。
+- 测试不回退：`npm test 139/139`、`cargo test 4/4`、`node scripts/bench.mjs` 四项、`node scripts/theme-contrast.mjs` 全 PASS、v0.3.0 动画留证重跑通过；C1 双源一致性、canon 字节级一致、`spctl diff v1 v2` 单处、settled frame / 导出零播放 / 主题零依赖不回退。
+- 远端默认分支仍指 `refs/heads/v0.2.0` → 发布链路验证本地标 unsupported，push 继续用显式 ref。
+
 ## [0.4.0] - 2027-01-01
 
 ### Added（JSON 差异化动画层 · 全部附加式，version 1 不变）

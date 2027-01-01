@@ -2,7 +2,7 @@
 
 **SPower = 一份格式 + 两个一等公民入口（Agent Skill / 人类编辑器）+ 两条交付出口（自包含 HTML / PPTX）。**
 
-`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.4.0：JSON 差异化动画层**（v0.3.0 动画时间轴、v0.3.6 主题外观已落地）。
+`.ppjs` = Powerful Point + JSON，明文 JSON 单文件真源，模型与人共同读写。本仓库当前处于 **v0.5.0：Tauri 2 薄壳 + 软件本体更新入口**（v0.3.0 动画时间轴、v0.3.6 主题外观、v0.4.0 JSON 差异化动画层已落地）。
 
 ## 格式一句话
 
@@ -52,7 +52,12 @@
 - 官方模型通道
 - ZIP 容器（`.ppjs` 保持明文单文件 JSON，资源以 `data:` URI 内嵌进 `assets`）
 
-## 当前边界（v0.4.0）
+## 当前边界（v0.5.0）
+
+- **桌面壳（Tauri 2）**：TS 内核零 Tauri import，同一份 `dist` 既可在纯浏览器 dev server 运行，也可在 Tauri WebView 运行；`.ppjs` 文件关联 + 单实例双击直达；三段保存链（校验 → 渲染校验 → 临时文件原子替换 + 写后读回比对）、草稿 / 最近文件 / 版本快照 / 关闭三选一；系统真实字体枚举、显式内嵌、不存在字体回退写回。
+- **软件本体更新入口**：六态状态机 + 标题栏徽标 + 6 小时轮询；裸 GET 静态 `latest.json`，不上传文档或用户信息；离线硬阻断；便携版显示 Releases 链接。详见「安装与更新」。
+
+### 上一轮边界（v0.4.0）
 
 - 主题与外观（v0.3.6）：两皮肤 × 四模式——皮肤 `PowerPoint 橙`（官方 Office accent2 #ED7D31，默认）/ `液态玻璃`（材质叠加）；模式 `浅色` / `深色` / `跟随系统` / `跟随时间`（默认 20:00–07:00 深色，含跨午夜分支）共 8 组合，设置即保存即生效，偏好只存 `localStorage`（`spower.theme.v1`），**绝不写进 `.ppjs`**。
 - 玻璃材质只用于工具栏 / 属性面板 / 弹窗与菜单 / Toast，**主编辑画布保持实色**；`prefers-reduced-transparency`、`forced-colors`、低配/省电（`hardwareConcurrency ≤ 2` / `deviceMemory ≤ 2` / 电池 ≤20% 且未充电）与「实色面板」开关一律回退同色调实色；最多两层玻璃；不动画 blur 半径。
@@ -61,7 +66,7 @@
 - **JSON 差异化动画层（v0.4.0）**：任意层嵌套 parallel/sequence 组（稳定 id + 组级触发，json-only）、motionTokens（一处改全 deck，kernel 展开）、纯数据 when 条件分支（motionFacts + motionSeed，可复现）、跨页 morph（稳定 id 自动配对）、配方库（token 定价展开）、任意 seek(t)（确定性求帧 + 像素级 bench 验证）。
 - 动画播放为**视觉层覆盖**（inline transform/opacity/visibility/clip-path），不写文档数据 → 结构性绕过 undo 历史，导出 / 缩略图 / 打印一律画终态（settled frame 纪律）。
 - charts-lite 只覆盖 bar / line / pie 三类；paragraph 按段落动画只做校验不做 UI；页面停留时长字段不存在，「整页总时长 > 停留」lint 落 v0.4.0；pause 恢复为快进语义（逐帧续播落 v0.4.0）。
-- 不实现：PPTX 互转、`.ppjs.html` 打包、Tauri 壳、Skill 文档包、`window.spower.loadDoc`、协作、JSON 差异化动画层（嵌套组 / motionTokens 参数化 / 条件分支 / 配方库）、跨页 morph tween。
+- 不实现：PPTX 互转、`.ppjs.html` 打包与分发态签名自更新、Skill 文档包（v0.9.0）、`window.spower.loadDoc`、协作、跨层拖拽进组、exportBehavior 兑现（v0.6.0）。
 - 编辑能力直接复用 SlideKit：局部富文本、拖拽缩放旋转吸附、多选对齐分布、图层锁定、撤销重做、缩放、放映。
 - 一切渲染与导出线性缩放（动画位移量随 scale 换算，**时长不缩放**），不做响应式重排。
 
@@ -71,6 +76,15 @@
 - `evidence-anim.html`、`src/app/evidence-anim.ts`、`scripts/anim-evidence.ts` 是 **v0.3.0 一次性实机留证产物**（加载 → 单步预览 → 调时长 → 保存重开 → 演示推进），不是应用运行时代码。
 - `scripts/export.ts`（导出）、`scripts/close-loop.ts`（v0.1.0 闭环验证）、`scripts/sk-check*.ts`（SlideKit 收货验证）、`scripts/anim-evidence.ts`（v0.3.0 留证驱动）是**可复现脚本**。
 - 根目录这两个 HTML / 证据入口均为验证用途，可随时重跑，不参与构建产物。
+
+## 安装与更新（v0.5.0 桌面壳）
+
+- **首版必须手动下载一次**：带更新器的首版尚无 `latest.json`，检查更新收到 404 属正常提示而非故障。从 Releases 下载 `spower-setup.exe`（NSIS）或 `spower.msi` 安装后，后续版本走内置更新入口。
+- **更新检查口径**：仅对静态 `https://github.com/MichaelZhouZ-studio/spower/releases/latest/download/latest.json` 发裸 GET，**不带任何标识符，绝不上传文档或用户信息**；挂载检查 + 每 6 小时轮询，默认按需检查且可在徽标面板关闭；离线模式硬阻断并显示原因。版本只升不降，回滚口径为「发一个更高版本把代码退回去」。
+- **便携版**：`npm run tauri:portable` 使用 `--no-default-features --features portable`，不注册 updater 插件，标题栏显示「便携版 · Releases ↗」链接，不假装能自动更新。
+- **签名密钥分工**：公钥写在 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`；私钥只作为 GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`（可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）供 CI 使用，**永不进仓库**。本机可用 `npx tauri signer generate -- -w ~/.tauri/spower.key` 生成并自行保管；**密钥丢失会孤儿化整个更新通道**——已安装用户无法再收到签名更新，只能手动重装新版本。
+- **发布链路前提**：远端默认分支需切到 `master`；push tag `v*` 触发 `.github/workflows/release.yml`，云端产出 `spower-setup.exe` / `.exe.sig`、`spower.msi` / `.msi.sig` 与 `latest.json`；本机不强行发布 Release。
+- **字体法律与体积**：默认只用系统真实安装字体 + 回退链；「内嵌字体」是用户显式动作，选中 .ttf/.otf 后以 data URI 写入 `.ppjs` 的 `assets`，请确保拥有该字体的分发授权，并注意文件体积增长。
 
 ## 已知 warning
 
